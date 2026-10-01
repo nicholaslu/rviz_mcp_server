@@ -1,0 +1,320 @@
+// Copyright 2026 Open Source Robotics Foundation, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include "rviz_mcp_server/mcp_panel.hpp"
+
+#include <chrono>
+#include <functional>
+#include <string>
+#include <utility>
+
+#include <QApplication>  // NOLINT: cpplint cannot handle the include order here
+#include <QCheckBox>  // NOLINT
+#include <QClipboard>  // NOLINT
+#include <QDateTime>  // NOLINT
+#include <QFormLayout>  // NOLINT
+#include <QHBoxLayout>  // NOLINT
+#include <QHeaderView>  // NOLINT
+#include <QLabel>  // NOLINT
+#include <QLineEdit>  // NOLINT
+#include <QMetaObject>  // NOLINT
+#include <QPushButton>  // NOLINT
+#include <QRandomGenerator>  // NOLINT
+#include <QSpinBox>  // NOLINT
+#include <QTableWidget>  // NOLINT
+#include <QVBoxLayout>  // NOLINT
+
+#include "pluginlib/class_list_macros.hpp"
+#include "rviz_common/config.hpp"
+#include "rviz_common/display_context.hpp"
+#include "rviz_mcp_server/rviz_tools.hpp"
+
+namespace rviz_mcp_server
+{
+
+namespace
+{
+
+constexpr int kDefaultPort = 8931;
+// The newest calls are kept; a long session does not grow the table without bound.
+constexpr int kMaxCallRows = 500;
+
+const char kInstructions[] =
+  "This server reports RViz's own state: what its displays show and why they may not, the "
+  "global options, the TF tree, and the 3D view itself. It does not reach topics, services or "
+  "parameters. To find out why something is not showing, start with list_displays and read the "
+  "status of the display in question, then list_tf_frames if it names a transform.";
+
+std::string randomToken()
+{
+  // 128 bits from the system's generator, as hex.
+  std::string token;
+  for (int i = 0; i < 4; ++i) {
+    token += QString("%1").arg(QRandomGenerator::system()->generate(), 8, 16, QChar('0'))
+      .toStdString();
+  }
+  return token;
+}
+
+QLineEdit * readOnlyLine(const QString & placeholder)
+{
+  auto * line = new QLineEdit();
+  line->setReadOnly(true);
+  line->setPlaceholderText(placeholder);
+  return line;
+}
+
+QWidget * withCopyButton(QLineEdit * line)
+{
+  auto * row = new QWidget();
+  auto * layout = new QHBoxLayout(row);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->addWidget(line);
+  auto * copy = new QPushButton("Copy");
+  QObject::connect(
+    copy, &QPushButton::clicked, line, [line] {
+      QApplication::clipboard()->setText(line->text());
+    });
+  layout->addWidget(copy);
+  return row;
+}
+
+}  // namespace
+
+McpPanel::McpPanel(QWidget * parent)
+: rviz_common::Panel(parent)
+{
+  auto * layout = new QVBoxLayout(this);
+
+  toggle_ = new QPushButton("Start server");
+  toggle_->setCheckable(true);
+  layout->addWidget(toggle_);
+
+  auto * form = new QFormLayout();
+  port_ = new QSpinBox();
+  port_->setRange(1, 65535);
+  port_->setValue(kDefaultPort);
+  form->addRow("Port", port_);
+
+  network_ = new QCheckBox("Allow other computers on the network");
+  network_->setToolTip(
+    "Listens on every network interface instead of this computer only. Needs the token below.");
+  form->addRow(network_);
+
+  url_ = readOnlyLine("The address appears when the server is running");
+  form->addRow("Address", withCopyButton(url_));
+  token_text_ = readOnlyLine("A token is made when the network is allowed");
+  form->addRow("Token", withCopyButton(token_text_));
+  command_ = readOnlyLine("The command to add this server to Claude Code");
+  form->addRow("Claude Code", withCopyButton(command_));
+  layout->addLayout(form);
+
+  status_ = new QLabel("Stopped.");
+  status_->setWordWrap(true);
+  layout->addWidget(status_);
+
+  calls_ = new QTableWidget(0, 6);
+  calls_->setHorizontalHeaderLabels({"Time", "Client", "Call", "Arguments", "Result", "ms"});
+  calls_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  calls_->setSelectionBehavior(QAbstractItemView::SelectRows);
+  calls_->verticalHeader()->hide();
+  calls_->horizontalHeader()->setStretchLastSection(false);
+  calls_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+  layout->addWidget(calls_, 1);
+
+  connect(toggle_, &QPushButton::toggled, this, &McpPanel::toggleServer);
+  updateEnabledControls();
+}
+
+McpPanel::~McpPanel()
+{
+  stop();
+}
+
+void McpPanel::onInitialize()
+{
+  if (autostart_) {
+    toggle_->setChecked(true);
+  }
+}
+
+void McpPanel::load(const rviz_common::Config & config)
+{
+  rviz_common::Panel::load(config);
+  int port = kDefaultPort;
+  if (config.mapGetInt("Port", &port) && port >= 1 && port <= 65535) {
+    port_->setValue(port);
+  }
+  bool network = false;
+  if (config.mapGetBool("Network", &network)) {
+    network_->setChecked(network);
+  }
+  config.mapGetBool("Autostart", &autostart_);
+  // Panels are loaded after they are initialized, so this is the moment the
+  // setting is known; onInitialize() covers the other order.
+  if (autostart_ && getDisplayContext()) {
+    toggle_->setChecked(true);
+  }
+}
+
+void McpPanel::save(rviz_common::Config config) const
+{
+  rviz_common::Panel::save(config);
+  config.mapSetValue("Port", port_->value());
+  config.mapSetValue("Network", network_->isChecked());
+}
+
+void McpPanel::toggleServer(bool on)
+{
+  if (on) {
+    if (!start()) {
+      // Leaving the button pressed would say it runs.
+      QSignalBlocker blocker(toggle_);
+      toggle_->setChecked(false);
+    }
+  } else {
+    stop();
+  }
+  updateEnabledControls();
+}
+
+void McpPanel::updateEnabledControls()
+{
+  const bool running = static_cast<bool>(listener_);
+  toggle_->setText(running ? "Stop server" : "Start server");
+  port_->setEnabled(!running);
+  network_->setEnabled(!running);
+}
+
+bool McpPanel::start()
+{
+  if (!getDisplayContext()) {
+    setStatus("The panel is not attached to RViz yet.", true);
+    return false;
+  }
+  if (!tools_registered_) {
+    registerRvizTools(tools_, getDisplayContext());
+    tools_registered_ = true;
+  }
+  McpEndpoint::Options options;
+  options.instructions = kInstructions;
+  token_.clear();
+  if (network_->isChecked()) {
+    token_ = randomToken();
+    options.token = token_;
+  }
+  // The executor and the observer are called from the server's threads; both
+  // hand their work to this widget's thread, which is RViz's.
+  auto executor = [this](std::function<void()> task) {
+      QMetaObject::invokeMethod(this, std::move(task), Qt::QueuedConnection);
+    };
+  endpoint_ = std::make_unique<McpEndpoint>(std::move(options), tools_, std::move(executor));
+  endpoint_->setCallObserver(
+    [this](const CallRecord & record) {
+      QMetaObject::invokeMethod(
+        this, [this, record] {showCall(record);}, Qt::QueuedConnection);
+    });
+
+  HttpListener::Options listen;
+  listen.host = network_->isChecked() ? "0.0.0.0" : "127.0.0.1";
+  listen.port = port_->value();
+  listener_ = std::make_unique<HttpListener>(*endpoint_, listen);
+  std::string error;
+  if (!listener_->start(&error)) {
+    listener_.reset();
+    endpoint_.reset();
+    setStatus(
+      QString("Could not start: %1. Another program may be using port %2.")
+      .arg(QString::fromStdString(error)).arg(port_->value()), true);
+    return false;
+  }
+  showUrl();
+  setStatus(
+    network_->isChecked() ?
+    "Running, and open to the network: every request needs the token." :
+    "Running, for this computer only.");
+  return true;
+}
+
+void McpPanel::stop()
+{
+  if (endpoint_) {
+    // The tools wait on this thread; release them before the listener is joined.
+    endpoint_->shutdown();
+  }
+  if (listener_) {
+    listener_->stop();
+  }
+  listener_.reset();
+  endpoint_.reset();
+  token_.clear();
+  if (url_) {
+    url_->clear();
+    token_text_->clear();
+    command_->clear();
+    setStatus("Stopped.");
+  }
+}
+
+void McpPanel::showUrl()
+{
+  const QString host = network_->isChecked() ? QString("<this-computer>") : QString("127.0.0.1");
+  const QString url = QString("http://%1:%2/mcp").arg(host).arg(listener_->port());
+  url_->setText(url);
+  token_text_->setText(QString::fromStdString(token_));
+  QString command = QString("claude mcp add --transport http rviz %1").arg(url);
+  if (!token_.empty()) {
+    command += QString(" --header \"Authorization: Bearer %1\"")
+      .arg(QString::fromStdString(token_));
+  }
+  command_->setText(command);
+}
+
+void McpPanel::setStatus(const QString & text, bool is_error)
+{
+  status_->setText(text);
+  status_->setStyleSheet(is_error ? "color: #c0392b;" : "");
+}
+
+void McpPanel::showCall(const CallRecord & record)
+{
+  // A call that arrives after the server has stopped is not worth showing.
+  if (!listener_) {
+    return;
+  }
+  const auto when = std::chrono::duration_cast<std::chrono::milliseconds>(
+    record.time.time_since_epoch()).count();
+  const QString call = record.tool.empty() ?
+    QString::fromStdString(record.method) : QString::fromStdString(record.tool);
+
+  calls_->insertRow(0);
+  const QStringList cells = {
+    QDateTime::fromMSecsSinceEpoch(when).toString("hh:mm:ss"),
+    QString::fromStdString(record.client),
+    call,
+    QString::fromStdString(record.arguments),
+    record.is_error ? QString("error") : QString("ok"),
+    QString::number(record.duration_ms, 'f', 0),
+  };
+  for (int column = 0; column < cells.size(); ++column) {
+    calls_->setItem(0, column, new QTableWidgetItem(cells[column]));
+  }
+  while (calls_->rowCount() > kMaxCallRows) {
+    calls_->removeRow(calls_->rowCount() - 1);
+  }
+}
+
+}  // namespace rviz_mcp_server
+
+PLUGINLIB_EXPORT_CLASS(rviz_mcp_server::McpPanel, rviz_common::Panel)

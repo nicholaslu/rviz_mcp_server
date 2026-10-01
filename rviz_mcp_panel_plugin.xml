@@ -1,0 +1,14 @@
+<library path="rviz_mcp_panel">
+  <class
+    name="rviz_mcp_server/McpPanel"
+    type="rviz_mcp_server::McpPanel"
+    base_class_type="rviz_common::Panel"
+  >
+    <description>
+      Serves RViz's own state to an AI agent over the Model Context Protocol:
+      each display's status and errors, the global options, the TF tree and the
+      3D view. Off until the user starts it, and for this computer only unless
+      the user allows the network.
+    </description>
+  </class>
+</library>

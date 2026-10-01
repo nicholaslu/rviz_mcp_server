@@ -47,9 +47,71 @@ target_include_directories(rviz_mcp_core SYSTEM PRIVATE third_party/httplib)
 
 target_link_libraries(rviz_mcp_core PUBLIC Threads::Threads)
 
+# What reads RViz, and the panel that hosts the server, need RViz. They are
+# built unless asked not to be, so that the protocol alone can be built and
+# tested where RViz is not.
+option(RVIZ_MCP_WITH_RVIZ "Build the tools that read RViz, and the panel" ON)
+
+set(rviz_mcp_targets rviz_mcp_core)
+
+if(RVIZ_MCP_WITH_RVIZ)
+  find_package(Qt5 REQUIRED COMPONENTS Core Gui)
+  find_package(rviz_common REQUIRED)
+  find_package(rviz_default_plugins REQUIRED)
+  find_package(rviz_rendering REQUIRED)
+  find_package(tf2 REQUIRED)
+
+  # Qt's meta-object compiler is for the panel alone; nothing else declares a
+  # signal or a slot.
+  add_library(rviz_mcp_tools ${rviz_mcp_core_library_type}
+    src/rviz_tools.cpp
+  )
+  target_include_directories(rviz_mcp_tools
+    PUBLIC
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+      $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+  )
+  target_link_libraries(rviz_mcp_tools PUBLIC
+    rviz_mcp_core
+    Qt5::Core
+    Qt5::Gui
+    rviz_common::rviz_common
+    rviz_default_plugins::rviz_default_plugins
+    rviz_rendering::rviz_rendering
+    tf2::tf2
+  )
+  list(APPEND rviz_mcp_targets rviz_mcp_tools)
+
+  # The panel is a widget, so it is built only where rviz_common has widgets;
+  # on iOS it does not, and the host there is a native interface instead.
+  get_target_property(rviz_mcp_common_definitions
+    rviz_common::rviz_common INTERFACE_COMPILE_DEFINITIONS)
+  if(rviz_mcp_common_definitions AND
+    "RVIZ_NO_QT_WIDGETS" IN_LIST rviz_mcp_common_definitions)
+    message(STATUS "rviz_common has no widgets: the panel is not built")
+  else()
+    find_package(Qt5 REQUIRED COMPONENTS Widgets)
+    find_package(pluginlib REQUIRED)
+
+    # The header is named so that moc finds it: it is not beside the source.
+    add_library(rviz_mcp_panel SHARED
+      include/rviz_mcp_server/mcp_panel.hpp
+      src/mcp_panel.cpp
+    )
+    set_target_properties(rviz_mcp_panel PROPERTIES AUTOMOC ON)
+    target_link_libraries(rviz_mcp_panel PUBLIC
+      rviz_mcp_tools
+      Qt5::Widgets
+      pluginlib::pluginlib
+    )
+    pluginlib_export_plugin_description_file(rviz_common rviz_mcp_panel_plugin.xml)
+    list(APPEND rviz_mcp_targets rviz_mcp_panel)
+  endif()
+endif()
+
 install(
-  TARGETS rviz_mcp_core
-  EXPORT rviz_mcp_core
+  TARGETS ${rviz_mcp_targets}
+  EXPORT rviz_mcp_server
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
@@ -64,6 +126,11 @@ install(
 install(
   FILES third_party/nlohmann/json.hpp
   DESTINATION include/${PROJECT_NAME}/third_party/nlohmann
+)
+
+install(
+  FILES rviz_mcp_panel_plugin.xml
+  DESTINATION share/${PROJECT_NAME}
 )
 
 install(
@@ -96,6 +163,13 @@ if(BUILD_TESTING)
     target_link_libraries(endpoint_test rviz_mcp_core)
   endif()
 
+  if(RVIZ_MCP_WITH_RVIZ)
+    ament_add_gtest(rviz_tools_test test/rviz_tools_test.cpp)
+    if(TARGET rviz_tools_test)
+      target_link_libraries(rviz_tools_test rviz_mcp_tools)
+    endif()
+  endif()
+
   ament_add_gtest(http_listener_test test/http_listener_test.cpp)
   if(TARGET http_listener_test)
     target_link_libraries(http_listener_test rviz_mcp_core)
@@ -107,7 +181,10 @@ ament_export_include_directories(
   include/${PROJECT_NAME}
   include/${PROJECT_NAME}/third_party
 )
-ament_export_libraries(rviz_mcp_core)
-ament_export_targets(rviz_mcp_core)
+ament_export_libraries(${rviz_mcp_targets})
+ament_export_targets(rviz_mcp_server)
+if(RVIZ_MCP_WITH_RVIZ)
+  ament_export_dependencies(Qt5 rviz_common rviz_default_plugins rviz_rendering tf2)
+endif()
 
 ament_package()
