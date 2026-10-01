@@ -1,0 +1,567 @@
+// Copyright 2026 Open Source Robotics Foundation, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include "rviz_mcp_server/endpoint.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <condition_variable>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace rviz_mcp_server
+{
+
+namespace
+{
+
+// The revision where each request carries its own version and identity.
+const char kModernVersion[] = "2026-07-28";
+// Revisions that open with an initialize handshake, newest first.
+const char * const kLegacyVersions[] = {"2025-11-25", "2025-06-18", "2025-03-26"};
+
+const char kMetaVersion[] = "io.modelcontextprotocol/protocolVersion";
+const char kMetaClientInfo[] = "io.modelcontextprotocol/clientInfo";
+const char kMetaServerInfo[] = "io.modelcontextprotocol/serverInfo";
+
+constexpr int kParseError = -32700;
+constexpr int kInvalidRequest = -32600;
+constexpr int kMethodNotFound = -32601;
+constexpr int kInvalidParams = -32602;
+constexpr int kHeaderMismatch = -32020;
+constexpr int kUnsupportedVersion = -32022;
+
+// How much of a call's arguments goes into the log the user reads.
+constexpr size_t kArgumentSummaryBytes = 200;
+
+std::string lower(std::string text)
+{
+  std::transform(
+    text.begin(), text.end(), text.begin(),
+    [](unsigned char c) {return static_cast<char>(std::tolower(c));});
+  return text;
+}
+
+std::vector<std::string> supportedVersions()
+{
+  std::vector<std::string> versions{kModernVersion};
+  versions.insert(versions.end(), std::begin(kLegacyVersions), std::end(kLegacyVersions));
+  return versions;
+}
+
+bool isLegacyVersion(const std::string & version)
+{
+  return std::find(std::begin(kLegacyVersions), std::end(kLegacyVersions), version) !=
+         std::end(kLegacyVersions);
+}
+
+HttpResponse jsonResponse(int status, const Json & body)
+{
+  HttpResponse response;
+  response.status = status;
+  response.headers["Content-Type"] = "application/json";
+  response.body = body.dump(-1, ' ', false, Json::error_handler_t::replace);
+  return response;
+}
+
+Json errorBody(const Json & id, int code, const std::string & message, const Json & data = nullptr)
+{
+  Json error{{"code", code}, {"message", message}};
+  if (!data.is_null()) {
+    error["data"] = data;
+  }
+  return Json{{"jsonrpc", "2.0"}, {"id", id}, {"error", error}};
+}
+
+HttpResponse errorResponse(
+  int status, const Json & id, int code, const std::string & message, const Json & data = nullptr)
+{
+  return jsonResponse(status, errorBody(id, code, message, data));
+}
+
+HttpResponse acceptedResponse()
+{
+  HttpResponse response;
+  response.status = 202;
+  return response;
+}
+
+/// The host of "scheme://host[:port]", or an empty string for anything else.
+std::string originHost(const std::string & origin)
+{
+  const size_t scheme_end = origin.find("://");
+  if (scheme_end == std::string::npos) {
+    return "";
+  }
+  const std::string authority = origin.substr(scheme_end + 3);
+  if (!authority.empty() && authority.front() == '[') {
+    const size_t close = authority.find(']');
+    return close == std::string::npos ? "" : authority.substr(0, close + 1);
+  }
+  return authority.substr(0, authority.find(':'));
+}
+
+bool isLoopbackHost(const std::string & host)
+{
+  return host == "localhost" || host == "127.0.0.1" || host == "[::1]";
+}
+
+int base64Value(char c)
+{
+  if (c >= 'A' && c <= 'Z') {
+    return c - 'A';
+  }
+  if (c >= 'a' && c <= 'z') {
+    return c - 'a' + 26;
+  }
+  if (c >= '0' && c <= '9') {
+    return c - '0' + 52;
+  }
+  if (c == '+') {
+    return 62;
+  }
+  if (c == '/') {
+    return 63;
+  }
+  return -1;
+}
+
+std::optional<std::string> base64Decode(const std::string & text)
+{
+  std::string out;
+  uint32_t buffer = 0;
+  int bits = 0;
+  for (char c : text) {
+    if (c == '=') {
+      break;
+    }
+    const int value = base64Value(c);
+    if (value < 0) {
+      return std::nullopt;
+    }
+    buffer = (buffer << 6) | static_cast<uint32_t>(value);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push_back(static_cast<char>((buffer >> bits) & 0xFF));
+    }
+  }
+  return out;
+}
+
+/// An Mcp-Name header carries a name that is not plain ASCII as
+/// "=?base64?<data>?=".
+std::optional<std::string> decodeHeaderValue(const std::string & value)
+{
+  const std::string prefix = "=?base64?";
+  const std::string suffix = "?=";
+  if (value.size() >= prefix.size() + suffix.size() &&
+    value.compare(0, prefix.size(), prefix) == 0 &&
+    value.compare(value.size() - suffix.size(), suffix.size(), suffix) == 0)
+  {
+    return base64Decode(
+      value.substr(prefix.size(), value.size() - prefix.size() - suffix.size()));
+  }
+  return value;
+}
+
+/// The start of `text`, cut so that no UTF-8 character is split.
+std::string truncated(const std::string & text, size_t limit)
+{
+  if (text.size() <= limit) {
+    return text;
+  }
+  size_t end = limit;
+  while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
+    --end;
+  }
+  return text.substr(0, end) + "...";
+}
+
+/// object[key] if that is a string, else "": a client's field of the wrong type
+/// is a request to refuse, not an exception to propagate.
+std::string stringField(const Json & object, const char * key)
+{
+  if (!object.is_object()) {
+    return "";
+  }
+  const auto found = object.find(key);
+  return found != object.end() && found->is_string() ? found->get<std::string>() : "";
+}
+
+std::string clientLabel(const Json & client_info)
+{
+  std::string label = stringField(client_info, "name");
+  const std::string version = stringField(client_info, "version");
+  if (!label.empty() && !version.empty()) {
+    label += " " + version;
+  }
+  return label;
+}
+
+bool constantTimeEqual(const std::string & a, const std::string & b)
+{
+  unsigned char difference = a.size() == b.size() ? 0 : 1;
+  const size_t length = std::min(a.size(), b.size());
+  for (size_t i = 0; i < length; ++i) {
+    difference |= static_cast<unsigned char>(a[i] ^ b[i]);
+  }
+  return difference == 0;
+}
+
+}  // namespace
+
+std::string HttpRequest::header(const std::string & lower_case_name) const
+{
+  const auto found = headers.find(lower_case_name);
+  return found == headers.end() ? std::string() : found->second;
+}
+
+McpEndpoint::McpEndpoint(Options options, ToolRegistry & tools, Executor executor)
+: options_(std::move(options)), tools_(tools), executor_(std::move(executor))
+{
+}
+
+void McpEndpoint::setCallObserver(CallObserver observer)
+{
+  std::lock_guard<std::mutex> lock(observer_mutex_);
+  observer_ = std::move(observer);
+}
+
+bool McpEndpoint::originAllowed(const std::string & origin) const
+{
+  const std::string host = lower(originHost(origin));
+  if (host.empty()) {
+    return false;  // including the literal "null" a sandboxed page sends
+  }
+  if (isLoopbackHost(host)) {
+    return true;
+  }
+  const std::string normalized = lower(origin);
+  return std::any_of(
+    options_.allowed_origins.begin(), options_.allowed_origins.end(),
+    [&](const std::string & allowed) {return lower(allowed) == normalized;});
+}
+
+bool McpEndpoint::tokenMatches(const std::string & authorization) const
+{
+  const std::string scheme = "bearer ";
+  if (authorization.size() < scheme.size() ||
+    lower(authorization.substr(0, scheme.size())) != scheme)
+  {
+    return false;
+  }
+  return constantTimeEqual(authorization.substr(scheme.size()), options_.token);
+}
+
+Json McpEndpoint::initializeResult(const Json & params) const
+{
+  // Echo a revision the client asked for if it is one of ours, else offer the
+  // newest handshake revision and let the client decide.
+  std::string version = kLegacyVersions[0];
+  const std::string requested = stringField(params, "protocolVersion");
+  if (isLegacyVersion(requested)) {
+    version = requested;
+  }
+  Json result{
+    {"protocolVersion", version},
+    {"capabilities", Json{{"tools", Json{{"listChanged", false}}}}},
+    {"serverInfo", Json{{"name", options_.server_name}, {"version", options_.server_version}}},
+  };
+  if (!options_.instructions.empty()) {
+    result["instructions"] = options_.instructions;
+  }
+  return result;
+}
+
+Json McpEndpoint::discoverResult() const
+{
+  Json result{
+    {"resultType", "complete"},
+    {"supportedVersions", supportedVersions()},
+    {"capabilities", Json{{"tools", Json{{"listChanged", false}}}}},
+    {"_meta", Json{{kMetaServerInfo,
+        Json{{"name", options_.server_name}, {"version", options_.server_version}}}}},
+  };
+  if (!options_.instructions.empty()) {
+    result["instructions"] = options_.instructions;
+  }
+  return result;
+}
+
+Json McpEndpoint::toolListResult(bool modern) const
+{
+  Json tools = Json::array();
+  for (const auto & tool : tools_.list()) {
+    Json entry{
+      {"name", tool.name},
+      {"description", tool.description},
+      {"inputSchema", tool.input_schema},
+      {"annotations", Json{
+          {"readOnlyHint", tool.read_only},
+          // What RViz shows is the whole of this server's world; nothing here
+          // reaches outside it.
+          {"openWorldHint", false}}},
+    };
+    if (!tool.title.empty()) {
+      entry["title"] = tool.title;
+    }
+    tools.push_back(std::move(entry));
+  }
+  Json result{{"tools", std::move(tools)}};
+  if (modern) {
+    result["resultType"] = "complete";
+  }
+  return result;
+}
+
+ToolResult McpEndpoint::runTool(const Tool & tool, const Json & arguments)
+{
+  struct State
+  {
+    std::mutex mutex;
+    std::condition_variable done_changed;
+    bool done = false;
+    ToolResult result;
+  };
+  auto state = std::make_shared<State>();
+  // The task may outlive this call, if the host's thread is slow, so it holds
+  // its own copies of everything it touches.
+  auto task = [state, handler = tool.handler, arguments]() {
+      ToolResult result;
+      try {
+        result = handler(arguments);
+      } catch (const std::exception & error) {
+        result = ToolResult::error(std::string("The tool failed: ") + error.what());
+      } catch (...) {
+        result = ToolResult::error("The tool failed.");
+      }
+      {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->result = std::move(result);
+        state->done = true;
+      }
+      state->done_changed.notify_all();
+    };
+
+  if (!executor_) {
+    task();
+    return std::move(state->result);
+  }
+  executor_(task);
+  std::unique_lock<std::mutex> lock(state->mutex);
+  const bool finished = state->done_changed.wait_for(
+    lock, options_.call_timeout, [&] {return state->done;});
+  if (!finished) {
+    return ToolResult::error(
+      "RViz did not run the tool in time. It may be busy, or its window may be closed.");
+  }
+  return std::move(state->result);
+}
+
+Json McpEndpoint::callTool(const Json & params, const std::string & client, bool modern)
+{
+  const auto started = std::chrono::steady_clock::now();
+  const std::string name = stringField(params, "name");
+  Json arguments = params.contains("arguments") ? params["arguments"] : Json::object();
+
+  ToolResult result;
+  const auto tool = tools_.find(name);
+  if (!tool) {
+    throw std::invalid_argument("Unknown tool: " + name);
+  }
+  if (!arguments.is_object()) {
+    throw std::invalid_argument("The arguments of a tool call must be an object");
+  }
+  result = runTool(*tool, arguments);
+
+  CallRecord record;
+  record.time = std::chrono::system_clock::now();
+  record.client = client;
+  record.method = "tools/call";
+  record.tool = name;
+  record.arguments = truncated(
+    arguments.dump(-1, ' ', false, Json::error_handler_t::replace), kArgumentSummaryBytes);
+  record.is_error = result.is_error;
+  record.duration_ms = std::chrono::duration<double, std::milli>(
+    std::chrono::steady_clock::now() - started).count();
+  CallObserver observer;
+  {
+    std::lock_guard<std::mutex> lock(observer_mutex_);
+    observer = observer_;
+  }
+  if (observer) {
+    observer(record);
+  }
+
+  Json body{{"content", result.content}, {"isError", result.is_error}};
+  if (!result.structured.is_null()) {
+    body["structuredContent"] = result.structured;
+  }
+  if (modern) {
+    body["resultType"] = "complete";
+  }
+  return body;
+}
+
+HttpResponse McpEndpoint::handle(const HttpRequest & request)
+{
+  // DNS rebinding is the attack on a server that listens on localhost, so the
+  // origin is checked before anything else, on every method.
+  if (request.headers.count("origin") && !originAllowed(request.header("origin"))) {
+    return errorResponse(403, nullptr, kInvalidRequest, "Origin not allowed");
+  }
+  if (hasToken() && !tokenMatches(request.header("authorization"))) {
+    HttpResponse response = errorResponse(401, nullptr, kInvalidRequest, "Missing or wrong token");
+    response.headers["WWW-Authenticate"] = "Bearer";
+    return response;
+  }
+  if (request.method != "POST") {
+    // Neither era's server-to-client stream, nor session deletion, is offered.
+    HttpResponse response;
+    response.status = 405;
+    response.headers["Allow"] = "POST";
+    return response;
+  }
+
+  const Json message = Json::parse(request.body, nullptr, false);
+  if (message.is_discarded()) {
+    return errorResponse(400, nullptr, kParseError, "Parse error");
+  }
+  if (!message.is_object()) {
+    return errorResponse(400, nullptr, kInvalidRequest, "Batches are not supported");
+  }
+  if (!message.contains("method")) {
+    // A response from the client: accepted and ignored, as this server never
+    // asks a client for anything.
+    if (message.contains("result") || message.contains("error")) {
+      return acceptedResponse();
+    }
+    return errorResponse(400, nullptr, kInvalidRequest, "Not a JSON-RPC request");
+  }
+  const Json id = message.contains("id") ? message["id"] : Json(nullptr);
+  if (!message["method"].is_string() || stringField(message, "jsonrpc") != "2.0") {
+    return errorResponse(400, id, kInvalidRequest, "Not a JSON-RPC 2.0 request");
+  }
+  if (!message.contains("id")) {
+    return acceptedResponse();  // a notification, whatever it is
+  }
+
+  const std::string method = message["method"];
+  const Json params = message.contains("params") ? message["params"] : Json::object();
+  if (!params.is_object()) {
+    return errorResponse(400, id, kInvalidRequest, "params must be an object");
+  }
+
+  // A request that carries its protocol version is the new kind; anything else
+  // is a request in a session that began with initialize.
+  const Json meta = params.contains("_meta") ? params["_meta"] : Json::object();
+  const bool modern = method != "initialize" && meta.is_object() && meta.contains(kMetaVersion);
+  const std::string header_version = request.header("mcp-protocol-version");
+  const bool unknown_legacy_version =
+    method != "initialize" && !header_version.empty() && !isLegacyVersion(header_version);
+
+  std::string client = request.header("user-agent");
+  if (modern) {
+    const std::string requested = stringField(meta, kMetaVersion);
+    if (requested != kModernVersion) {
+      return errorResponse(
+        400, id, kUnsupportedVersion, "Unsupported protocol version",
+        Json{{"supported", supportedVersions()}, {"requested", meta[kMetaVersion]}});
+    }
+    if (header_version != requested) {
+      return errorResponse(
+        400, id, kHeaderMismatch,
+        "Header mismatch: MCP-Protocol-Version is '" + header_version +
+        "' but the request says '" + requested + "'");
+    }
+    if (request.header("mcp-method") != method) {
+      return errorResponse(
+        400, id, kHeaderMismatch,
+        "Header mismatch: Mcp-Method is '" + request.header("mcp-method") +
+        "' but the request says '" + method + "'");
+    }
+    if (method == "tools/call") {
+      const auto name = decodeHeaderValue(request.header("mcp-name"));
+      if (!name || *name != stringField(params, "name")) {
+        return errorResponse(
+          400, id, kHeaderMismatch, "Header mismatch: Mcp-Name does not match the tool name");
+      }
+    }
+    const std::string label = meta.contains(kMetaClientInfo) ?
+      clientLabel(meta[kMetaClientInfo]) : "";
+    if (!label.empty()) {
+      client = label;
+    }
+  } else if (unknown_legacy_version) {
+    if (header_version == kModernVersion) {
+      return errorResponse(
+        400, id, kHeaderMismatch, "Header mismatch: the request has no _meta protocol version");
+    }
+    return errorResponse(
+      400, id, kUnsupportedVersion, "Unsupported protocol version",
+      Json{{"supported", supportedVersions()}, {"requested", header_version}});
+  }
+
+  auto result_response = [&](Json result) {
+      return jsonResponse(200, Json{{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(result)}});
+    };
+
+  try {
+    if (method == "initialize") {
+      const std::string label = clientLabel(params.contains("clientInfo") ?
+        params["clientInfo"] : Json());
+      CallRecord record;
+      record.time = std::chrono::system_clock::now();
+      record.client = label.empty() ? client : label;
+      record.method = method;
+      CallObserver observer;
+      {
+        std::lock_guard<std::mutex> lock(observer_mutex_);
+        observer = observer_;
+      }
+      if (observer) {
+        observer(record);
+      }
+      return result_response(initializeResult(params));
+    }
+    if (method == "server/discover") {
+      return result_response(discoverResult());
+    }
+    if (method == "ping") {
+      return result_response(modern ? Json{{"resultType", "complete"}} : Json::object());
+    }
+    if (method == "tools/list") {
+      return result_response(toolListResult(modern));
+    }
+    if (method == "tools/call") {
+      return result_response(callTool(params, client, modern));
+    }
+  } catch (const std::invalid_argument & error) {
+    return errorResponse(200, id, kInvalidParams, error.what());
+  } catch (const Json::exception & error) {
+    return errorResponse(200, id, kInvalidParams, error.what());
+  }
+
+  // Only the new kind of server answers an unknown method with a status; an
+  // old one reports it inside a 200, as its clients expect.
+  return errorResponse(
+    modern ? 404 : 200, id, kMethodNotFound, "Method not found: " + method);
+}
+
+}  // namespace rviz_mcp_server

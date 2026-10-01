@@ -1,0 +1,86 @@
+// Copyright 2026 Open Source Robotics Foundation, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef RVIZ_MCP_SERVER__TOOL_HPP_
+#define RVIZ_MCP_SERVER__TOOL_HPP_
+
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "nlohmann/json.hpp"
+
+namespace rviz_mcp_server
+{
+
+using Json = nlohmann::json;
+
+/// What a tool hands back: content blocks for the model, and optionally the
+/// same thing as a JSON object for a client that reads it programmatically.
+struct ToolResult
+{
+  Json content = Json::array();
+  Json structured;  // null when there is none
+  bool is_error = false;
+
+  static ToolResult text(const std::string & text);
+
+  /// A failure the model can act on, as opposed to a malformed request.
+  static ToolResult error(const std::string & message);
+
+  /// base64 image data, as the protocol carries it.
+  static ToolResult image(const std::string & base64_data, const std::string & mime_type);
+
+  /// An object, both as structured content and serialized in a text block.
+  static ToolResult json(const Json & object);
+};
+
+/// A tool's handler runs on the thread the host's executor chooses - for RViz,
+/// the main thread - never on a network thread.
+using ToolHandler = std::function<ToolResult(const Json & arguments)>;
+
+struct Tool
+{
+  std::string name;
+  std::string title;
+  std::string description;
+  Json input_schema = Json{{"type", "object"}, {"additionalProperties", false}};
+  /// Phase 1 tools that only read RViz, and the visual-only writes, are not
+  /// destructive either way; this says whether the tool changes anything.
+  bool read_only = true;
+  ToolHandler handler;
+};
+
+/// The tools a server offers, in the order they were added, so that tools/list
+/// is deterministic.
+class ToolRegistry
+{
+public:
+  /// Throws std::invalid_argument for a name the protocol does not allow, a
+  /// name already taken, or a tool without a handler.
+  void add(Tool tool);
+
+  std::vector<Tool> list() const;
+  std::optional<Tool> find(const std::string & name) const;
+
+private:
+  mutable std::mutex mutex_;
+  std::vector<Tool> tools_;
+};
+
+}  // namespace rviz_mcp_server
+
+#endif  // RVIZ_MCP_SERVER__TOOL_HPP_

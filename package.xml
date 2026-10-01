@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>rviz_mcp_server</name>
+  <version>0.1.0</version>
+  <description>
+    A Model Context Protocol server for RViz's own state.
+
+    It lets an AI agent read what RViz is showing - each display's status and
+    errors, the global options, the TF tree, the picture itself - and, in
+    later phases, change it. It does not touch topics, services or parameters;
+    other MCP servers do that, and this one is meant to be used beside them.
+  </description>
+  <maintainer email="nicholaslu1996@gmail.com">nicholaslu</maintainer>
+  <license>Apache License 2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>ament_cmake_copyright</test_depend>
+  <test_depend>ament_cmake_cppcheck</test_depend>
+  <test_depend>ament_cmake_cpplint</test_depend>
+  <test_depend>ament_cmake_lint_cmake</test_depend>
+  <test_depend>ament_cmake_uncrustify</test_depend>
+  <test_depend>ament_cmake_xmllint</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
