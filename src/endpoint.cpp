@@ -237,6 +237,11 @@ McpEndpoint::McpEndpoint(Options options, ToolRegistry & tools, Executor executo
 {
 }
 
+void McpEndpoint::shutdown()
+{
+  closing_ = true;
+}
+
 void McpEndpoint::setCallObserver(CallObserver observer)
 {
   std::lock_guard<std::mutex> lock(observer_mutex_);
@@ -364,12 +369,18 @@ ToolResult McpEndpoint::runTool(const Tool & tool, const Json & arguments)
     return std::move(state->result);
   }
   executor_(task);
+  // Waited for in short turns, so that shutdown() is noticed.
+  const auto deadline = std::chrono::steady_clock::now() + options_.call_timeout;
   std::unique_lock<std::mutex> lock(state->mutex);
-  const bool finished = state->done_changed.wait_for(
-    lock, options_.call_timeout, [&] {return state->done;});
-  if (!finished) {
-    return ToolResult::error(
-      "RViz did not run the tool in time. It may be busy, or its window may be closed.");
+  while (!state->done) {
+    if (closing_) {
+      return ToolResult::error("The server is shutting down.");
+    }
+    if (std::chrono::steady_clock::now() >= deadline) {
+      return ToolResult::error(
+        "RViz did not run the tool in time. It may be busy, or its window may be closed.");
+    }
+    state->done_changed.wait_for(lock, std::chrono::milliseconds(20), [&] {return state->done;});
   }
   return std::move(state->result);
 }
@@ -421,6 +432,11 @@ Json McpEndpoint::callTool(const Json & params, const std::string & client, bool
 
 HttpResponse McpEndpoint::handle(const HttpRequest & request)
 {
+  if (closing_) {
+    HttpResponse response;
+    response.status = 503;
+    return response;
+  }
   // DNS rebinding is the attack on a server that listens on localhost, so the
   // origin is checked before anything else, on every method.
   if (request.headers.count("origin") && !originAllowed(request.header("origin"))) {

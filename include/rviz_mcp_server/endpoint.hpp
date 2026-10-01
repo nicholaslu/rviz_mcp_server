@@ -15,6 +15,7 @@
 #ifndef RVIZ_MCP_SERVER__ENDPOINT_HPP_
 #define RVIZ_MCP_SERVER__ENDPOINT_HPP_
 
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <map>
@@ -95,6 +96,13 @@ public:
 
   bool hasToken() const {return !options_.token.empty();}
 
+  /// Refuse every request from now on, with 503, and release the calls that
+  /// are waiting for the host's thread. For a host that is about to stop its
+  /// listener from that very thread: without it the join would wait out each
+  /// call's timeout, because the thread that must run the tool is the one
+  /// waiting. There is no way back; make a new endpoint to serve again.
+  void shutdown();
+
   /// Safe to call from any number of threads at once.
   HttpResponse handle(const HttpRequest & request);
 
@@ -112,6 +120,7 @@ private:
   Executor executor_;
   CallObserver observer_;
   mutable std::mutex observer_mutex_;
+  std::atomic<bool> closing_{false};
 };
 
 }  // namespace rviz_mcp_server

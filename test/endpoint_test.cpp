@@ -396,6 +396,26 @@ TEST_F(EndpointTest, ACallThatTheHostNeverRunsTimesOutAsAToolError)
   EXPECT_TRUE(body(response)["result"]["isError"]);
 }
 
+TEST_F(EndpointTest, ShutdownReleasesACallThatIsWaitingForTheHost)
+{
+  McpEndpoint::Options options;
+  options.call_timeout = std::chrono::seconds(30);
+  auto endpoint = make(options, [](std::function<void()>) {});  // the host never runs it
+
+  HttpResponse response;
+  std::thread caller([&] {
+      response = endpoint.handle(legacyRequest("tools/call", Json{{"name", "echo"}}));
+    });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const auto started = std::chrono::steady_clock::now();
+  endpoint.shutdown();
+  caller.join();
+  EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(2));
+  EXPECT_TRUE(body(response)["result"]["isError"]);
+
+  EXPECT_EQ(503, endpoint.handle(legacyRequest("ping")).status);
+}
+
 TEST_F(EndpointTest, TheObserverSeesWhoCalledWhatWithAShortSummary)
 {
   auto endpoint = make();
