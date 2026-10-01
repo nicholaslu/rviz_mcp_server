@@ -109,6 +109,18 @@ if(RVIZ_MCP_WITH_RVIZ)
   endif()
 endif()
 
+# The libraries find one another beside themselves, so that the panel loads
+# without anything on the library path but RViz's own.
+if(APPLE)
+  set(rviz_mcp_rpath "@loader_path")
+else()
+  set(rviz_mcp_rpath "$ORIGIN")
+endif()
+set_target_properties(${rviz_mcp_targets} PROPERTIES
+  INSTALL_RPATH "${rviz_mcp_rpath}"
+  INSTALL_RPATH_USE_LINK_PATH TRUE
+)
+
 install(
   TARGETS ${rviz_mcp_targets}
   EXPORT rviz_mcp_server

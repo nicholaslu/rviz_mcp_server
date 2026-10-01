@@ -23,8 +23,45 @@ Qt:
   on the thread the host's executor chooses, which for RViz is the main
   thread, because only that thread may touch RViz's objects.
 
-The tools that read RViz, and the RViz panel that hosts the server, come in
-later commits.
+`rviz_mcp_tools` holds the tools, and `rviz_mcp_panel` is the RViz panel that
+hosts the server. Both need RViz; the panel needs it built with widgets.
+
+## Tools
+
+Phase 1: they read RViz, and the one that writes changes only the picture.
+
+| Tool | What it gives |
+|---|---|
+| `list_displays` | Each display's name, class, whether it is enabled, and its status: the worst level and every message, such as `No transform from [laser] to [map]` |
+| `get_display` | One display's whole property tree, each property with name, type, value and description |
+| `get_global_options` | Fixed frame, background colour, frame rate, and the global status |
+| `set_fixed_frame` | Changes the fixed frame; nothing is published and no robot moves |
+| `list_tf_frames` | The TF frames with their parents, and whether each has a transform to the fixed frame, with the reason when it does not |
+| `capture_view` | A PNG of the 3D view, scaled to at most `max_width` pixels |
+
+The parent of a frame comes from the TF buffer behind RViz's TF transformer,
+as RViz's own TF display gets it. With another transformer in use there are
+frame names and no tree, and the result says so.
+
+## The panel
+
+Add *MCP Server* from Panels > Add New Panel. It does nothing until you press
+*Start server*: adding the panel opens no port.
+
+- It listens on `127.0.0.1` only. *Allow other computers on the network*
+  listens on every interface instead, makes a token, and requires it of every
+  request; the token and the command to give Claude Code are shown beside the
+  address.
+- Every call is listed with who made it, the tool, a short summary of the
+  arguments, and how long it took.
+- The port and the network choice are kept in the `.rviz` file. Whether the
+  server runs is not: it is never started by opening a file. For unattended
+  use a configuration may carry `Autostart: true` on the panel, written by
+  hand; saving never writes it.
+
+```bash
+claude mcp add --transport http rviz http://127.0.0.1:8931/mcp
+```
 
 ## Protocol
 
@@ -51,8 +88,9 @@ Responses are always a single JSON object, never a stream.
 
 ## Building
 
-An ordinary ament package; `BUILD_SHARED_LIBS=OFF` gives a static library for
-iOS. `nlohmann/json` and `cpp-httplib` are single headers, vendored under
+An ordinary ament package; `BUILD_SHARED_LIBS=OFF` gives static libraries for
+iOS, where the panel is not built because there is no widget layer. Without
+RViz, `-DRVIZ_MCP_WITH_RVIZ=OFF` builds the protocol alone. `nlohmann/json` and `cpp-httplib` are single headers, vendored under
 `third_party/` with their licences, so nothing has to be found on the machine
 and an iOS build has nothing to cross-compile for them.
 
@@ -60,4 +98,6 @@ and an iOS build has nothing to cross-compile for them.
 colcon build --packages-select rviz_mcp_server --cmake-args -DBUILD_TESTING=ON
 ```
 
-The tests need no RViz and no network beyond the loopback interface.
+The protocol tests need no RViz and no network beyond the loopback interface;
+the tools' tests build RViz's properties and displays, on Qt's offscreen
+platform, so they need no window system either.
