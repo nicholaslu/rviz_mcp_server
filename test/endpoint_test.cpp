@@ -21,7 +21,9 @@
 #include <thread>
 #include <vector>
 
+#include "rviz_mcp_server/base64.hpp"
 #include "rviz_mcp_server/endpoint.hpp"
+#include "rviz_mcp_server/token.hpp"
 
 namespace rviz_mcp_server
 {
@@ -491,6 +493,42 @@ TEST(ToolResultTest, JsonSurvivesTextThatIsNotUtf8)
   EXPECT_FALSE(result.is_error);
   EXPECT_TRUE(result.structured.contains("message"));
   EXPECT_EQ("text", result.content[0]["type"]);
+}
+
+TEST(Base64Test, RoundTripsEveryLengthIncludingBinary)
+{
+  // RFC 4648's examples, then bytes that are not text.
+  EXPECT_EQ("", base64Encode(""));
+  EXPECT_EQ("Zg==", base64Encode("f"));
+  EXPECT_EQ("Zm8=", base64Encode("fo"));
+  EXPECT_EQ("Zm9v", base64Encode("foo"));
+  EXPECT_EQ("Zm9vYg==", base64Encode("foob"));
+  EXPECT_EQ("Zm9vYmE=", base64Encode("fooba"));
+  EXPECT_EQ("Zm9vYmFy", base64Encode("foobar"));
+
+  std::string all;
+  for (int i = 0; i < 256; ++i) {
+    all.push_back(static_cast<char>(i));
+    const auto decoded = base64Decode(base64Encode(all));
+    ASSERT_TRUE(decoded.has_value());
+    EXPECT_EQ(all, *decoded) << "length " << all.size();
+  }
+}
+
+TEST(Base64Test, RefusesWhatIsNotBase64AndAcceptsMissingPadding)
+{
+  EXPECT_FALSE(base64Decode("Zm9v!").has_value());
+  EXPECT_FALSE(base64Decode("Zm 9v").has_value());
+  EXPECT_EQ("foob", *base64Decode("Zm9vYg"));
+}
+
+TEST(TokenTest, IsThirtyTwoHexDigitsAndDiffersEachTime)
+{
+  const std::string a = randomToken();
+  const std::string b = randomToken();
+  EXPECT_EQ(32u, a.size());
+  EXPECT_EQ(std::string::npos, a.find_first_not_of("0123456789abcdef"));
+  EXPECT_NE(a, b);
 }
 
 }  // namespace

@@ -30,7 +30,6 @@
 #include <QLineEdit>  // NOLINT
 #include <QMetaObject>  // NOLINT
 #include <QPushButton>  // NOLINT
-#include <QRandomGenerator>  // NOLINT
 #include <QSpinBox>  // NOLINT
 #include <QTableWidget>  // NOLINT
 #include <QVBoxLayout>  // NOLINT
@@ -38,7 +37,6 @@
 #include "pluginlib/class_list_macros.hpp"
 #include "rviz_common/config.hpp"
 #include "rviz_common/display_context.hpp"
-#include "rviz_mcp_server/rviz_tools.hpp"
 
 namespace rviz_mcp_server
 {
@@ -49,29 +47,6 @@ namespace
 constexpr int kDefaultPort = 8931;
 // The newest calls are kept; a long session does not grow the table without bound.
 constexpr int kMaxCallRows = 500;
-
-const char kInstructions[] =
-  "This server reports RViz's own state: what its displays show and why they may not, the "
-  "global options, the TF tree, and the 3D view itself. It does not reach topics, services or "
-  "parameters. To find out why something is not showing, start with list_displays and read the "
-  "status of the display in question, then list_tf_frames if it names a transform.\n\n"
-  "One thing it cannot tell you. A display that is enabled and subscribed, with status ok, "
-  "but showing 0 messages, may have no data arriving, or may be receiving data that RViz drops "
-  "because the message's frame has no transform to the fixed frame. RViz does not say which, "
-  "and this server cannot see topics. To tell them apart, use a tool that can read the topic: "
-  "whether anything publishes it, and the frame_id of its messages. Then compare that frame "
-  "with list_tf_frames. Do not conclude that nothing is publishing from this server alone.";
-
-std::string randomToken()
-{
-  // 128 bits from the system's generator, as hex.
-  std::string token;
-  for (int i = 0; i < 4; ++i) {
-    token += QString("%1").arg(QRandomGenerator::system()->generate(), 8, 16, QChar('0'))
-      .toStdString();
-  }
-  return token;
-}
 
 QLineEdit * readOnlyLine(const QString & placeholder)
 {
@@ -197,7 +172,7 @@ void McpPanel::toggleServer(bool on)
 
 void McpPanel::updateEnabledControls()
 {
-  const bool running = static_cast<bool>(listener_);
+  const bool running = static_cast<bool>(host_);
   toggle_->setText(running ? "Stop server" : "Start server");
   port_->setEnabled(!running);
   network_->setEnabled(!running);
@@ -209,37 +184,25 @@ bool McpPanel::start()
     setStatus("The panel is not attached to RViz yet.", true);
     return false;
   }
-  if (!tools_registered_) {
-    registerRvizTools(tools_, getDisplayContext());
-    tools_registered_ = true;
-  }
-  McpEndpoint::Options options;
-  options.instructions = kInstructions;
-  token_.clear();
-  if (network_->isChecked()) {
-    token_ = randomToken();
-    options.token = token_;
-  }
-  // The executor and the observer are called from the server's threads; both
-  // hand their work to this widget's thread, which is RViz's.
-  auto executor = [this](std::function<void()> task) {
+  // The executor and the call listener are called from the server's threads;
+  // both hand their work to this widget's thread, which is RViz's.
+  host_ = std::make_unique<McpHost>(
+    getDisplayContext(),
+    [this](std::function<void()> task) {
       QMetaObject::invokeMethod(this, std::move(task), Qt::QueuedConnection);
-    };
-  endpoint_ = std::make_unique<McpEndpoint>(std::move(options), tools_, std::move(executor));
-  endpoint_->setCallObserver(
+    });
+  host_->setCallListener(
     [this](const CallRecord & record) {
       QMetaObject::invokeMethod(
         this, [this, record] {showCall(record);}, Qt::QueuedConnection);
     });
 
-  HttpListener::Options listen;
-  listen.host = network_->isChecked() ? "0.0.0.0" : "127.0.0.1";
-  listen.port = port_->value();
-  listener_ = std::make_unique<HttpListener>(*endpoint_, listen);
+  McpHost::Options options;
+  options.port = port_->value();
+  options.allow_network = network_->isChecked();
   std::string error;
-  if (!listener_->start(&error)) {
-    listener_.reset();
-    endpoint_.reset();
+  if (!host_->start(options, &error)) {
+    host_.reset();
     setStatus(
       QString("Could not start: %1. Another program may be using port %2.")
       .arg(QString::fromStdString(error)).arg(port_->value()), true);
@@ -255,16 +218,10 @@ bool McpPanel::start()
 
 void McpPanel::stop()
 {
-  if (endpoint_) {
-    // The tools wait on this thread; release them before the listener is joined.
-    endpoint_->shutdown();
+  if (host_) {
+    host_->stop();
+    host_.reset();
   }
-  if (listener_) {
-    listener_->stop();
-  }
-  listener_.reset();
-  endpoint_.reset();
-  token_.clear();
   if (url_) {
     url_->clear();
     token_text_->clear();
@@ -275,16 +232,9 @@ void McpPanel::stop()
 
 void McpPanel::showUrl()
 {
-  const QString host = network_->isChecked() ? QString("<this-computer>") : QString("127.0.0.1");
-  const QString url = QString("http://%1:%2/mcp").arg(host).arg(listener_->port());
-  url_->setText(url);
-  token_text_->setText(QString::fromStdString(token_));
-  QString command = QString("claude mcp add --transport http rviz %1").arg(url);
-  if (!token_.empty()) {
-    command += QString(" --header \"Authorization: Bearer %1\"")
-      .arg(QString::fromStdString(token_));
-  }
-  command_->setText(command);
+  url_->setText(QString::fromStdString(host_->url()));
+  token_text_->setText(QString::fromStdString(host_->token()));
+  command_->setText(QString::fromStdString(host_->claudeCommand()));
 }
 
 void McpPanel::setStatus(const QString & text, bool is_error)
@@ -296,7 +246,7 @@ void McpPanel::setStatus(const QString & text, bool is_error)
 void McpPanel::showCall(const CallRecord & record)
 {
   // A call that arrives after the server has stopped is not worth showing.
-  if (!listener_) {
+  if (!host_) {
     return;
   }
   const auto when = std::chrono::duration_cast<std::chrono::milliseconds>(

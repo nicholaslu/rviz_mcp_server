@@ -21,9 +21,7 @@
 #include <QString>  // NOLINT: cpplint cannot handle the include order here
 
 #include "rviz_common/panel.hpp"
-#include "rviz_mcp_server/endpoint.hpp"
-#include "rviz_mcp_server/http_listener.hpp"
-#include "rviz_mcp_server/tool.hpp"
+#include "rviz_mcp_server/mcp_host.hpp"
 
 class QCheckBox;
 class QLabel;
@@ -67,10 +65,7 @@ private:
   void showUrl();
   void setStatus(const QString & text, bool is_error = false);
 
-  ToolRegistry tools_;
-  std::unique_ptr<McpEndpoint> endpoint_;
-  std::unique_ptr<HttpListener> listener_;
-  std::string token_;
+  std::unique_ptr<McpHost> host_;
 
   QPushButton * toggle_ = nullptr;
   QSpinBox * port_ = nullptr;
@@ -81,7 +76,6 @@ private:
   QLabel * status_ = nullptr;
   QTableWidget * calls_ = nullptr;
   bool autostart_ = false;
-  bool tools_registered_ = false;
 };
 
 }  // namespace rviz_mcp_server

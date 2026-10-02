@@ -15,19 +15,14 @@
 #include "rviz_mcp_server/rviz_tools.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include <QBuffer>  // NOLINT: cpplint cannot handle the include order here
-#include <QByteArray>  // NOLINT: cpplint cannot handle the include order here
 #include <QColor>  // NOLINT: cpplint cannot handle the include order here
-#include <QDir>  // NOLINT: cpplint cannot handle the include order here
-#include <QFile>  // NOLINT: cpplint cannot handle the include order here
-#include <QImage>  // NOLINT: cpplint cannot handle the include order here
 #include <QString>  // NOLINT: cpplint cannot handle the include order here
-#include <QTemporaryDir>  // NOLINT: cpplint cannot handle the include order here
 
 #include "rviz_common/display.hpp"
 #include "rviz_common/display_context.hpp"
@@ -44,10 +39,9 @@
 #include "rviz_common/properties/status_property.hpp"
 #include "rviz_common/properties/string_property.hpp"
 #include "rviz_common/properties/vector_property.hpp"
-#include "rviz_common/render_panel.hpp"
-#include "rviz_common/view_manager.hpp"
 #include "rviz_default_plugins/transformation/tf_wrapper.hpp"
-#include "rviz_rendering/render_window.hpp"
+#include "rviz_mcp_server/base64.hpp"
+#include "rviz_mcp_server/view_capture.hpp"
 #include "tf2/buffer_core.h"
 #include "tf2/time.h"
 
@@ -143,10 +137,12 @@ Json valueJson(Property * property)
       return value.toBool();
     case QVariant::Int:
     case QVariant::LongLong:
-      return value.toLongLong();
+      // toDouble() rather than toLongLong(): the Qt-free substitute for QVariant
+      // has no 64-bit accessors, and a property's integer is never past 2^53.
+      return static_cast<int64_t>(value.toDouble());
     case QVariant::UInt:
     case QVariant::ULongLong:
-      return value.toULongLong();
+      return static_cast<uint64_t>(value.toDouble());
     case QMetaType::Float:
     case QVariant::Double:
       return value.toDouble();
@@ -312,48 +308,23 @@ Json tfFramesJson(DisplayContext * context)
   return result;
 }
 
-QByteArray pngOf(const QImage & image)
+ToolResult captureViewResult(DisplayContext * context, int max_width)
 {
-  QByteArray bytes;
-  QBuffer buffer(&bytes);
-  buffer.open(QIODevice::WriteOnly);
-  image.save(&buffer, "PNG");
-  return bytes;
-}
-
-ToolResult captureView(DisplayContext * context, int max_width)
-{
-  auto * panel = context->getViewManager()->getRenderPanel();
-  if (!panel) {
-    return ToolResult::error("RViz has no 3D view to capture.");
+  std::string error;
+  const auto view = captureView(context, max_width, &error);
+  if (!view) {
+    return ToolResult::error(error);
   }
-  // The window can only be read into a file; a directory of its own keeps the
-  // file from being anyone else's and takes it away afterwards.
-  QTemporaryDir directory;
-  if (!directory.isValid()) {
-    return ToolResult::error("Could not make a temporary directory for the capture.");
+  ToolResult result = ToolResult::image(base64Encode(view->png), "image/png");
+  std::string note = "The 3D view, " + std::to_string(view->width) + "x" +
+    std::to_string(view->height);
+  if (view->width != view->full_width) {
+    note += " (" + std::to_string(view->full_width) + "x" + std::to_string(view->full_height) +
+      " in RViz)";
+  } else if (!scalingAvailable() && view->width > max_width) {
+    note += "; this build cannot scale it down to " + std::to_string(max_width) + " wide";
   }
-  const QString path = directory.filePath("view.png");
-  try {
-    panel->getRenderWindow()->captureScreenShot(path.toStdString());
-  } catch (const std::exception & error) {
-    return ToolResult::error(std::string("Capturing the view failed: ") + error.what());
-  }
-  QImage image(path);
-  if (image.isNull()) {
-    return ToolResult::error("RViz did not produce an image of the view.");
-  }
-  const int full_width = image.width();
-  const int full_height = image.height();
-  if (image.width() > max_width) {
-    image = image.scaledToWidth(max_width, Qt::SmoothTransformation);
-  }
-  ToolResult result = ToolResult::image(pngOf(image).toBase64().toStdString(), "image/png");
-  result.content.push_back(
-    Json{{"type", "text"},
-      {"text", "The 3D view, " + std::to_string(image.width()) + "x" +
-        std::to_string(image.height()) + " (" + std::to_string(full_width) + "x" +
-        std::to_string(full_height) + " in RViz)."}});
+  result.content.push_back(Json{{"type", "text"}, {"text", note + "."}});
   return result;
 }
 
@@ -563,7 +534,7 @@ void registerRvizTools(ToolRegistry & registry, DisplayContext * context)
           }
           max_width = std::clamp(arguments["max_width"].get<int>(), 64, 4096);
         }
-        return captureView(context, max_width);
+        return captureViewResult(context, max_width);
       }));
 }
 

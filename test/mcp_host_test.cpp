@@ -1,0 +1,188 @@
+// Copyright 2026 Open Source Robotics Foundation, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <chrono>
+#include <functional>
+#include <string>
+#include <thread>
+
+#include "httplib.h"  // NOLINT(build/include_subdir): the vendored header is not in a subdirectory
+#include "rviz_common/display_context.hpp"
+#include "rviz_mcp_server/mcp_host.hpp"
+
+namespace rviz_mcp_server
+{
+namespace
+{
+
+// The calls these tests make, initialize and tools/list, never reach RViz, so the
+// host is given an address that is never followed. Building a real
+// VisualizationManager would need a renderer.
+rviz_common::DisplayContext * unusedContext()
+{
+  return reinterpret_cast<rviz_common::DisplayContext *>(static_cast<uintptr_t>(0x10));
+}
+
+const char kInitialize[] =
+  R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",)"
+  R"("clientInfo":{"name":"TestClient","version":"2"}}})";
+
+const char kList[] =
+  R"({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{)"
+  R"("io.modelcontextprotocol/protocolVersion":"2026-07-28"}}})";
+
+McpHost::Executor inlineExecutor()
+{
+  return [](std::function<void()> task) {task();};
+}
+
+TEST(McpHostTest, ServesOnLoopbackAndReportsItself)
+{
+  McpHost host(unusedContext(), inlineExecutor());
+  EXPECT_FALSE(host.running());
+  EXPECT_EQ("", host.url());
+
+  McpHost::Options options;
+  options.port = 0;
+  std::string error;
+  ASSERT_TRUE(host.start(options, &error)) << error;
+  EXPECT_TRUE(host.running());
+  EXPECT_GT(host.port(), 0);
+  EXPECT_EQ("http://127.0.0.1:" + std::to_string(host.port()) + "/mcp", host.url());
+  EXPECT_EQ("", host.token());
+  EXPECT_EQ(
+    "claude mcp add --transport http rviz " + host.url(), host.claudeCommand());
+
+  httplib::Client client("127.0.0.1", host.port());
+  const httplib::Headers headers = {
+    {"MCP-Protocol-Version", "2026-07-28"}, {"Mcp-Method", "tools/list"}};
+  const auto response = client.Post("/mcp", headers, kList, "application/json");
+  ASSERT_TRUE(response);
+  EXPECT_EQ(200, response->status);
+  const Json tools = Json::parse(response->body)["result"]["tools"];
+  ASSERT_EQ(6u, tools.size());
+  EXPECT_EQ("list_displays", tools[0]["name"]);
+  EXPECT_EQ("capture_view", tools[5]["name"]);
+}
+
+TEST(McpHostTest, LogsWhoConnectedAndTellsTheListener)
+{
+  McpHost host(unusedContext(), inlineExecutor());
+  std::atomic<int> heard{0};
+  std::string heard_client;
+  host.setCallListener(
+    [&](const CallRecord & call) {
+      heard_client = call.client;
+      ++heard;
+    });
+  McpHost::Options options;
+  options.port = 0;
+  ASSERT_TRUE(host.start(options));
+
+  httplib::Client client("127.0.0.1", host.port());
+  ASSERT_TRUE(client.Post("/mcp", kInitialize, "application/json"));
+
+  const auto calls = host.calls();
+  ASSERT_EQ(1u, calls.size());
+  EXPECT_EQ("initialize", calls[0].method);
+  EXPECT_EQ("TestClient 2", calls[0].client);
+  EXPECT_EQ(1, heard.load());
+  EXPECT_EQ("TestClient 2", heard_client);
+}
+
+TEST(McpHostTest, AllowingTheNetworkMakesATokenAndRequiresIt)
+{
+  McpHost host(unusedContext(), inlineExecutor());
+  McpHost::Options options;
+  options.port = 0;
+  options.allow_network = true;
+  std::string error;
+  ASSERT_TRUE(host.start(options, &error)) << error;
+
+  const std::string token = host.token();
+  EXPECT_EQ(32u, token.size());
+  EXPECT_NE(std::string::npos, host.claudeCommand().find("Authorization: Bearer " + token));
+  EXPECT_NE(std::string::npos, host.url().find("<this-computer>"));
+
+  httplib::Client client("127.0.0.1", host.port());
+  auto refused = client.Post("/mcp", kInitialize, "application/json");
+  ASSERT_TRUE(refused);
+  EXPECT_EQ(401, refused->status);
+
+  const httplib::Headers bearer = {{"Authorization", "Bearer " + token}};
+  auto accepted = client.Post("/mcp", bearer, kInitialize, "application/json");
+  ASSERT_TRUE(accepted);
+  EXPECT_EQ(200, accepted->status);
+}
+
+TEST(McpHostTest, StopsAndStartsAgainWithoutTheOldToken)
+{
+  McpHost host(unusedContext(), inlineExecutor());
+  McpHost::Options options;
+  options.port = 0;
+  options.allow_network = true;
+  ASSERT_TRUE(host.start(options));
+  const std::string first = host.token();
+
+  std::string error;
+  EXPECT_FALSE(host.start(options, &error));  // already running
+  EXPECT_FALSE(error.empty());
+
+  host.stop();
+  host.stop();  // harmless
+  EXPECT_FALSE(host.running());
+  EXPECT_EQ("", host.token());
+  EXPECT_EQ(0, host.port());
+
+  ASSERT_TRUE(host.start(options));
+  EXPECT_NE(first, host.token());
+}
+
+TEST(McpHostTest, ReportsAPortThatIsTaken)
+{
+  McpHost first(unusedContext(), inlineExecutor());
+  McpHost::Options options;
+  options.port = 0;
+  ASSERT_TRUE(first.start(options));
+
+  McpHost second(unusedContext(), inlineExecutor());
+  options.port = first.port();
+  std::string error;
+  EXPECT_FALSE(second.start(options, &error));
+  EXPECT_FALSE(error.empty());
+  EXPECT_FALSE(second.running());
+}
+
+TEST(McpHostTest, RefusesToStartWithoutRViz)
+{
+  McpHost host(nullptr, inlineExecutor());
+  std::string error;
+  McpHost::Options options;
+  options.port = 0;
+  EXPECT_FALSE(host.start(options, &error));
+  EXPECT_FALSE(error.empty());
+}
+
+TEST(McpHostTest, TheInstructionsNameWhatTheServerCannotSee)
+{
+  const std::string text = McpHost::instructions();
+  EXPECT_NE(std::string::npos, text.find("cannot tell you"));
+  EXPECT_NE(std::string::npos, text.find("frame_id"));
+}
+
+}  // namespace
+}  // namespace rviz_mcp_server

@@ -24,6 +24,8 @@
 #include <utility>
 #include <vector>
 
+#include "rviz_mcp_server/base64.hpp"
+
 namespace rviz_mcp_server
 {
 
@@ -125,49 +127,6 @@ std::string originHost(const std::string & origin)
 bool isLoopbackHost(const std::string & host)
 {
   return host == "localhost" || host == "127.0.0.1" || host == "[::1]";
-}
-
-int base64Value(char c)
-{
-  if (c >= 'A' && c <= 'Z') {
-    return c - 'A';
-  }
-  if (c >= 'a' && c <= 'z') {
-    return c - 'a' + 26;
-  }
-  if (c >= '0' && c <= '9') {
-    return c - '0' + 52;
-  }
-  if (c == '+') {
-    return 62;
-  }
-  if (c == '/') {
-    return 63;
-  }
-  return -1;
-}
-
-std::optional<std::string> base64Decode(const std::string & text)
-{
-  std::string out;
-  uint32_t buffer = 0;
-  int bits = 0;
-  for (char c : text) {
-    if (c == '=') {
-      break;
-    }
-    const int value = base64Value(c);
-    if (value < 0) {
-      return std::nullopt;
-    }
-    buffer = (buffer << 6) | static_cast<uint32_t>(value);
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out.push_back(static_cast<char>((buffer >> bits) & 0xFF));
-    }
-  }
-  return out;
 }
 
 /// An Mcp-Name header carries a name that is not plain ASCII as

@@ -1,0 +1,183 @@
+// Copyright 2026 Open Source Robotics Foundation, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include "rviz_mcp_server/mcp_host.hpp"
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "rviz_mcp_server/rviz_tools.hpp"
+#include "rviz_mcp_server/token.hpp"
+
+namespace rviz_mcp_server
+{
+
+namespace
+{
+
+// The newest calls are kept; a long session does not grow the log without bound.
+constexpr size_t kMaxCalls = 500;
+
+}  // namespace
+
+const char * McpHost::instructions()
+{
+  return
+    "This server reports RViz's own state: what its displays show and why they may not, the "
+    "global options, the TF tree, and the 3D view itself. It does not reach topics, services or "
+    "parameters. To find out why something is not showing, start with list_displays and read the "
+    "status of the display in question, then list_tf_frames if it names a transform.\n\n"
+    "One thing it cannot tell you. A display that is enabled and subscribed, with status ok, "
+    "but showing 0 messages, may have no data arriving, or may be receiving data that RViz drops "
+    "because the message's frame has no transform to the fixed frame. RViz does not say which, "
+    "and this server cannot see topics. To tell them apart, use a tool that can read the topic: "
+    "whether anything publishes it, and the frame_id of its messages. Then compare that frame "
+    "with list_tf_frames. Do not conclude that nothing is publishing from this server alone.";
+}
+
+McpHost::McpHost(rviz_common::DisplayContext * context, Executor executor)
+: context_(context), executor_(std::move(executor))
+{
+}
+
+McpHost::~McpHost()
+{
+  stop();
+}
+
+bool McpHost::start(const Options & options, std::string * error)
+{
+  if (running()) {
+    if (error) {
+      *error = "already running";
+    }
+    return false;
+  }
+  if (!context_) {
+    if (error) {
+      *error = "not attached to RViz";
+    }
+    return false;
+  }
+  if (!tools_registered_) {
+    registerRvizTools(tools_, context_);
+    tools_registered_ = true;
+  }
+
+  McpEndpoint::Options endpoint_options;
+  endpoint_options.instructions = instructions();
+  token_.clear();
+  if (options.allow_network) {
+    token_ = randomToken();
+    endpoint_options.token = token_;
+  }
+  network_ = options.allow_network;
+
+  endpoint_ = std::make_unique<McpEndpoint>(std::move(endpoint_options), tools_, executor_);
+  endpoint_->setCallObserver([this](const CallRecord & call) {record(call);});
+
+  HttpListener::Options listen;
+  listen.host = options.allow_network ? "0.0.0.0" : "127.0.0.1";
+  listen.port = options.port;
+  listener_ = std::make_unique<HttpListener>(*endpoint_, listen);
+  if (!listener_->start(error)) {
+    listener_.reset();
+    endpoint_.reset();
+    token_.clear();
+    return false;
+  }
+  return true;
+}
+
+void McpHost::stop()
+{
+  if (endpoint_) {
+    // The tools wait on the main thread, which is where this runs; release
+    // them before the listener is joined, or the join waits out their timeout.
+    endpoint_->shutdown();
+  }
+  if (listener_) {
+    listener_->stop();
+  }
+  listener_.reset();
+  endpoint_.reset();
+  token_.clear();
+}
+
+bool McpHost::running() const
+{
+  return listener_ && listener_->running();
+}
+
+int McpHost::port() const
+{
+  return listener_ ? listener_->port() : 0;
+}
+
+std::string McpHost::token() const
+{
+  return token_;
+}
+
+std::string McpHost::url() const
+{
+  if (!running()) {
+    return "";
+  }
+  return "http://" + std::string(network_ ? "<this-computer>" : "127.0.0.1") + ":" +
+         std::to_string(port()) + "/mcp";
+}
+
+std::string McpHost::claudeCommand() const
+{
+  if (!running()) {
+    return "";
+  }
+  std::string command = "claude mcp add --transport http rviz " + url();
+  if (!token_.empty()) {
+    command += " --header \"Authorization: Bearer " + token_ + "\"";
+  }
+  return command;
+}
+
+std::vector<CallRecord> McpHost::calls() const
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  return std::vector<CallRecord>(calls_.begin(), calls_.end());
+}
+
+void McpHost::setCallListener(CallListener listener)
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  listener_callback_ = std::move(listener);
+}
+
+void McpHost::record(const CallRecord & call)
+{
+  CallListener listener;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    calls_.push_front(call);
+    while (calls_.size() > kMaxCalls) {
+      calls_.pop_back();
+    }
+    listener = listener_callback_;
+  }
+  if (listener) {
+    listener(call);
+  }
+}
+
+}  // namespace rviz_mcp_server

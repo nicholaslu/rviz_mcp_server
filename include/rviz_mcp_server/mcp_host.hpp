@@ -1,0 +1,116 @@
+// Copyright 2026 Open Source Robotics Foundation, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef RVIZ_MCP_SERVER__MCP_HOST_HPP_
+#define RVIZ_MCP_SERVER__MCP_HOST_HPP_
+
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "rviz_mcp_server/endpoint.hpp"
+#include "rviz_mcp_server/http_listener.hpp"
+#include "rviz_mcp_server/tool.hpp"
+
+namespace rviz_common
+{
+class DisplayContext;
+}  // namespace rviz_common
+
+namespace rviz_mcp_server
+{
+
+/// The server, its tools and its call log: what an application that hosts
+/// MCP needs, with no user interface and no Qt in the way it is used. The
+/// desktop panel and RViz Mercury both put an interface on this.
+///
+/// Off until start() is called, and for this computer only unless the options
+/// allow the network, which also makes a token.
+class McpHost
+{
+public:
+  struct Options
+  {
+    /// 0 lets the system choose; port() says which.
+    int port = 8931;
+    bool allow_network = false;
+  };
+
+  /// Runs a task on the thread that may touch RViz - the main thread - and
+  /// returns at once. It is what makes a tool call safe; the host takes it
+  /// from its application because only the application knows how.
+  using Executor = McpEndpoint::Executor;
+
+  /// Called on a server thread for each call, so an interface has to hop to its
+  /// own thread before it draws.
+  using CallListener = std::function<void (const CallRecord &)>;
+
+  /// `context` must outlive the host.
+  McpHost(rviz_common::DisplayContext * context, Executor executor);
+  ~McpHost();
+
+  McpHost(const McpHost &) = delete;
+  McpHost & operator=(const McpHost &) = delete;
+
+  /// Returns false, with the reason in `error` if given, when the port cannot
+  /// be bound or the network is allowed without a token.
+  bool start(const Options & options, std::string * error = nullptr);
+
+  /// Release the calls that wait for the main thread, then stop the server.
+  /// Call it from the main thread, as the executor's tasks are waiting for it.
+  void stop();
+
+  bool running() const;
+  int port() const;
+
+  /// Empty unless the network is allowed.
+  std::string token() const;
+
+  /// Where a client connects.
+  std::string url() const;
+
+  /// The command that adds this server to Claude Code, token included.
+  std::string claudeCommand() const;
+
+  /// The calls so far, newest first; at most the last few hundred.
+  std::vector<CallRecord> calls() const;
+
+  void setCallListener(CallListener listener);
+
+  /// What the server tells a model about itself.
+  static const char * instructions();
+
+private:
+  void record(const CallRecord & call);
+
+  rviz_common::DisplayContext * context_;
+  Executor executor_;
+  ToolRegistry tools_;
+  bool tools_registered_ = false;
+  std::unique_ptr<McpEndpoint> endpoint_;
+  std::unique_ptr<HttpListener> listener_;
+  std::string token_;
+  bool network_ = false;
+
+  mutable std::mutex mutex_;
+  std::deque<CallRecord> calls_;
+  CallListener listener_callback_;
+};
+
+}  // namespace rviz_mcp_server
+
+#endif  // RVIZ_MCP_SERVER__MCP_HOST_HPP_

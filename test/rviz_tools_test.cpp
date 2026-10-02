@@ -34,6 +34,7 @@
 #include "rviz_common/properties/status_property.hpp"
 #include "rviz_common/properties/string_property.hpp"
 #include "rviz_mcp_server/rviz_tools.hpp"
+#include "rviz_mcp_server/view_capture.hpp"
 
 namespace rviz_mcp_server
 {
@@ -163,6 +164,34 @@ TEST(CollectDisplaysTest, GivesEachDisplayItsPathThroughItsGroups)
   EXPECT_EQ("Sensors", entries[1].path);
   EXPECT_EQ("Sensors/Scan", entries[2].path);
   EXPECT_EQ(scan, entries[2].display);
+}
+
+TEST(ViewCaptureTest, ReadsTheSizeFromAPngHeader)
+{
+  // The 8-byte signature, then IHDR: length 13, "IHDR", width 1640, height 1474.
+  std::string png("\x89PNG\r\n\x1a\n", 8);
+  png += std::string("\x00\x00\x00\x0d", 4) + "IHDR";
+  png += std::string("\x00\x00\x06\x68", 4) + std::string("\x00\x00\x05\xc2", 4);
+  int width = 0;
+  int height = 0;
+  ASSERT_TRUE(pngSize(png, &width, &height));
+  EXPECT_EQ(1640, width);
+  EXPECT_EQ(1474, height);
+}
+
+TEST(ViewCaptureTest, RefusesWhatIsNotAPng)
+{
+  int width = 0;
+  int height = 0;
+  EXPECT_FALSE(pngSize("", &width, &height));
+  const std::string gif = "GIF89a, and long enough to pass a check on the length";
+  EXPECT_FALSE(pngSize(gif, &width, &height));
+  std::string truncated("\x89PNG\r\n\x1a\n", 8);
+  EXPECT_FALSE(pngSize(truncated, &width, &height));
+  // A header that says the image is empty is not an image.
+  std::string empty = truncated + std::string("\x00\x00\x00\x0d", 4) + "IHDR" +
+    std::string(8, '\0');
+  EXPECT_FALSE(pngSize(empty, &width, &height));
 }
 
 TEST(PanelIconTest, TheIconDrawsSomething)

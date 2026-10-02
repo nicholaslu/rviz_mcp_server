@@ -23,8 +23,23 @@ Qt:
   on the thread the host's executor chooses, which for RViz is the main
   thread, because only that thread may touch RViz's objects.
 
-`rviz_mcp_tools` holds the tools, and `rviz_mcp_panel` is the RViz panel that
-hosts the server. Both need RViz; the panel needs it built with widgets.
+`rviz_mcp_tools` holds the tools and `McpHost`, which is the server, its tools and
+its call log with no user interface: the panel puts one on it for the desktop, and
+RViz Mercury will for the Mac and the iPad. `rviz_mcp_panel` is the RViz panel. The
+tools need RViz; the panel needs it built with widgets.
+
+The host is given the one thing only an application knows: how to run a task on
+the thread that may touch RViz. The panel does it with Qt; an application without
+Qt's event loop does it with its own, such as Grand Central Dispatch.
+
+The tools use Qt only through the types RViz's own headers expose (`QString`,
+`QVariant`, `QColor`, `QObject`), so they build against a substitute for Qt that
+provides those. What they read of a picture, they read without a Qt image class:
+`capture_view` has RViz write a PNG, takes its size from the header and
+encodes it in base64 itself. Scaling the picture down to `max_width` does need to
+decode and encode a PNG, so it is done with `QImage` where there is one
+(`RVIZ_MCP_QT_IMAGE_SCALING`, on by default) and is left out where there is not;
+the picture is then returned at the view's own size, and says so.
 
 ## Tools
 

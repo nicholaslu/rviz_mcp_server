@@ -28,8 +28,10 @@ endif()
 # single headers with no dependencies, so an iOS build needs nothing built for
 # it, and nothing about either has to be found on the machine.
 add_library(rviz_mcp_core ${rviz_mcp_core_library_type}
+  src/base64.cpp
   src/endpoint.cpp
   src/http_listener.cpp
+  src/token.cpp
   src/tool.cpp
 )
 
@@ -64,8 +66,19 @@ if(RVIZ_MCP_WITH_RVIZ)
   # Qt's meta-object compiler is for the panel alone; nothing else declares a
   # signal or a slot.
   add_library(rviz_mcp_tools ${rviz_mcp_core_library_type}
+    src/mcp_host.cpp
     src/rviz_tools.cpp
+    src/view_capture.cpp
   )
+
+  # Scaling a capture down needs an image class that can decode and encode a PNG.
+  # Qt's can; the Qt-free substitute's cannot, and there the picture is returned
+  # at the view's own size. Everything else in the tools is free of Qt's image
+  # classes either way.
+  option(RVIZ_MCP_QT_IMAGE_SCALING "Scale captures with Qt's QImage" ON)
+  if(RVIZ_MCP_QT_IMAGE_SCALING)
+    target_compile_definitions(rviz_mcp_tools PRIVATE RVIZ_MCP_QT_IMAGE_SCALING)
+  endif()
   target_include_directories(rviz_mcp_tools
     PUBLIC
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -190,6 +203,14 @@ if(BUILD_TESTING)
       target_link_libraries(rviz_tools_test rviz_mcp_tools)
       target_compile_definitions(rviz_tools_test PRIVATE
         "RVIZ_MCP_ICON_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/icons/classes/McpPanel.svg\"")
+    endif()
+  endif()
+
+  if(RVIZ_MCP_WITH_RVIZ)
+    ament_add_gtest(mcp_host_test test/mcp_host_test.cpp)
+    if(TARGET mcp_host_test)
+      target_link_libraries(mcp_host_test rviz_mcp_tools)
+      target_include_directories(mcp_host_test SYSTEM PRIVATE third_party/httplib)
     endif()
   endif()
 
