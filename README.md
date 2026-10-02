@@ -63,6 +63,20 @@ Add *MCP Server* from Panels > Add New Panel. It does nothing until you press
 claude mcp add --transport http rviz http://127.0.0.1:8931/mcp
 ```
 
+## Trying it on a broken scene
+
+`scripts/fake_laser_scan.py` publishes a LaserScan in the frame `laser` and, by
+default, no transform for it. With RViz's Fixed Frame set to `map` and a
+LaserScan display on `/scan`, the display reports `No transform from [laser] to
+[map]`, which is what an agent should find with `list_displays` and
+`list_tf_frames`. `--with-tf` adds the missing `map -> laser` transform, so the
+same scene can be shown fixed.
+
+```bash
+python3 scripts/fake_laser_scan.py            # broken: no transform
+python3 scripts/fake_laser_scan.py --with-tf  # fixed
+```
+
 ## Protocol
 
 Revision 2026-07-28 of MCP has no handshake and no sessions: every request
