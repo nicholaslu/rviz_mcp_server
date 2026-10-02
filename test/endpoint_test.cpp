@@ -107,6 +107,8 @@ TEST_F(EndpointTest, DiscoverAnswersAModernClient)
   ASSERT_EQ(200, response.status);
   const Json result = body(response)["result"];
   EXPECT_EQ("complete", result["resultType"]);
+  EXPECT_GE(result["ttlMs"].get<int64_t>(), 0);
+  EXPECT_EQ("public", result["cacheScope"]);
   EXPECT_EQ("2026-07-28", result["supportedVersions"][0]);
   EXPECT_TRUE(result["capabilities"].contains("tools"));
   EXPECT_EQ("rviz_mcp_server", result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"]);
@@ -117,6 +119,9 @@ TEST_F(EndpointTest, ToolsListIsInRegistrationOrderWithAnnotations)
   auto endpoint = make();
   const Json result = body(endpoint.handle(modernRequest("tools/list")))["result"];
   EXPECT_EQ("complete", result["resultType"]);
+  // A client that follows the revision refuses a list without these.
+  EXPECT_GE(result["ttlMs"].get<int64_t>(), 0);
+  EXPECT_EQ("public", result["cacheScope"]);
   ASSERT_EQ(2u, result["tools"].size());
   EXPECT_EQ("echo", result["tools"][0]["name"]);
   EXPECT_EQ("Echo", result["tools"][0]["title"]);
@@ -239,6 +244,7 @@ TEST_F(EndpointTest, ARequestInAHandshakeSessionNeedsNoMetadata)
     const Json result = body(response)["result"];
     EXPECT_EQ(2u, result["tools"].size());
     EXPECT_FALSE(result.contains("resultType"));
+    EXPECT_FALSE(result.contains("ttlMs"));  // the handshake revisions have no caching hints
   }
 }
 

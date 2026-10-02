@@ -46,6 +46,12 @@ constexpr int kInvalidParams = -32602;
 constexpr int kHeaderMismatch = -32020;
 constexpr int kUnsupportedVersion = -32022;
 
+// The revision that has these asks every cacheable result to say how long it
+// holds and who may keep it. The tools do not change while the server runs, and
+// the list is the same for every caller, so five minutes and public.
+constexpr int64_t kListTtlMs = 5 * 60 * 1000;
+const char kCacheScope[] = "public";
+
 // How much of a call's arguments goes into the log the user reads.
 constexpr size_t kArgumentSummaryBytes = 200;
 
@@ -302,6 +308,8 @@ Json McpEndpoint::discoverResult() const
     {"capabilities", Json{{"tools", Json{{"listChanged", false}}}}},
     {"_meta", Json{{kMetaServerInfo,
         Json{{"name", options_.server_name}, {"version", options_.server_version}}}}},
+    {"ttlMs", kListTtlMs},
+    {"cacheScope", kCacheScope},
   };
   if (!options_.instructions.empty()) {
     result["instructions"] = options_.instructions;
@@ -331,6 +339,8 @@ Json McpEndpoint::toolListResult(bool modern) const
   Json result{{"tools", std::move(tools)}};
   if (modern) {
     result["resultType"] = "complete";
+    result["ttlMs"] = kListTtlMs;
+    result["cacheScope"] = kCacheScope;
   }
   return result;
 }
