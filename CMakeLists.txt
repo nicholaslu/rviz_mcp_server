@@ -106,6 +106,12 @@ if(RVIZ_MCP_WITH_RVIZ)
     )
     pluginlib_export_plugin_description_file(rviz_common rviz_mcp_panel_plugin.xml)
     list(APPEND rviz_mcp_targets rviz_mcp_panel)
+
+    # RViz looks for a class's icon at package://<package>/icons/classes/<name>.svg
+    install(
+      DIRECTORY icons
+      DESTINATION share/${PROJECT_NAME}
+    )
   endif()
 endif()
 
@@ -179,6 +185,8 @@ if(BUILD_TESTING)
     ament_add_gtest(rviz_tools_test test/rviz_tools_test.cpp)
     if(TARGET rviz_tools_test)
       target_link_libraries(rviz_tools_test rviz_mcp_tools)
+      target_compile_definitions(rviz_tools_test PRIVATE
+        "RVIZ_MCP_ICON_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/icons/classes/McpPanel.svg\"")
     endif()
   endif()
 

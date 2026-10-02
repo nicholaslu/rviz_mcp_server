@@ -20,6 +20,9 @@
 #include <QApplication>  // NOLINT: cpplint cannot handle the include order here
 #include <QCoreApplication>  // NOLINT: cpplint cannot handle the include order here
 #include <QColor>  // NOLINT
+#include <QIcon>  // NOLINT: cpplint cannot handle the include order here
+#include <QImage>  // NOLINT: cpplint cannot handle the include order here
+#include <QPixmap>  // NOLINT: cpplint cannot handle the include order here
 
 #include "rviz_common/display.hpp"
 #include "rviz_common/display_group.hpp"
@@ -160,6 +163,24 @@ TEST(CollectDisplaysTest, GivesEachDisplayItsPathThroughItsGroups)
   EXPECT_EQ("Sensors", entries[1].path);
   EXPECT_EQ("Sensors/Scan", entries[2].path);
   EXPECT_EQ(scan, entries[2].display);
+}
+
+TEST(PanelIconTest, TheIconDrawsSomething)
+{
+  // RViz shows this beside the panel's name; an icon Qt cannot draw would fall
+  // back to the default one without a word.
+  const QIcon icon(RVIZ_MCP_ICON_PATH);
+  ASSERT_FALSE(icon.isNull());
+  const QImage image = icon.pixmap(48, 48).toImage();
+  ASSERT_FALSE(image.isNull());
+  int drawn = 0;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      drawn += qAlpha(image.pixel(x, y)) > 0;
+    }
+  }
+  EXPECT_GT(drawn, 100);
+  EXPECT_LT(drawn, 48 * 48);  // strokes on a clear ground, not a filled square
 }
 
 }  // namespace
