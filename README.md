@@ -34,12 +34,11 @@ Qt's event loop does it with its own, such as Grand Central Dispatch.
 
 The tools use Qt only through the types RViz's own headers expose (`QString`,
 `QVariant`, `QColor`, `QObject`), so they build against a substitute for Qt that
-provides those. What they read of a picture, they read without a Qt image class:
-`capture_view` has RViz write a PNG, takes its size from the header and
-encodes it in base64 itself. Scaling the picture down to `max_width` does need to
-decode and encode a PNG, so it is done with `QImage` where there is one
-(`RVIZ_MCP_QT_IMAGE_SCALING`, on by default) and is left out where there is not;
-the picture is then returned at the view's own size, and says so.
+provides those. They use none of Qt's image, buffer, file or random-number classes:
+`capture_view` has RViz write a PNG and reads it back, takes the size from its
+header, shrinks it to `max_width` with a small PNG reader, resampler and writer
+(`png_image.hpp`, on the system's zlib) and encodes it in base64 itself. The
+same code runs wherever the server does.
 
 ## Tools
 

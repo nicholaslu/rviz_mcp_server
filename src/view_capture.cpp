@@ -25,15 +25,10 @@
 #include <optional>
 #include <string>
 
-#ifdef RVIZ_MCP_QT_IMAGE_SCALING
-#include <QBuffer>  // NOLINT: cpplint cannot handle the include order here
-#include <QByteArray>  // NOLINT
-#include <QImage>  // NOLINT
-#endif
-
 #include "rviz_common/display_context.hpp"
 #include "rviz_common/render_panel.hpp"
 #include "rviz_common/view_manager.hpp"
+#include "rviz_mcp_server/png_image.hpp"
 #include "rviz_rendering/render_window.hpp"
 
 namespace rviz_mcp_server
@@ -85,15 +80,6 @@ std::optional<std::string> readFile(const std::string & path)
 }
 
 }  // namespace
-
-bool scalingAvailable()
-{
-#ifdef RVIZ_MCP_QT_IMAGE_SCALING
-  return true;
-#else
-  return false;
-#endif
-}
 
 bool pngSize(const std::string & png, int * width, int * height)
 {
@@ -153,27 +139,16 @@ std::optional<CapturedView> captureView(
   view.width = view.full_width;
   view.height = view.full_height;
 
-#ifdef RVIZ_MCP_QT_IMAGE_SCALING
   if (view.full_width > max_width) {
-    QImage image;
-    if (image.loadFromData(
-        reinterpret_cast<const uchar *>(view.png.data()), static_cast<int>(view.png.size()),
-        "PNG"))
-    {
-      image = image.scaledToWidth(max_width, Qt::SmoothTransformation);
-      QByteArray scaled;
-      QBuffer buffer(&scaled);
-      buffer.open(QIODevice::WriteOnly);
-      if (image.save(&buffer, "PNG")) {
-        view.png.assign(scaled.constData(), static_cast<size_t>(scaled.size()));
-        view.width = image.width();
-        view.height = image.height();
-      }
+    // A picture this code cannot read, say a 16-bit one, is returned whole
+    // rather than not at all; the text then reports the size it really is.
+    if (const auto image = decodePng(view.png)) {
+      const Image scaled = scaleToWidth(*image, max_width);
+      view.png = encodePng(scaled);
+      view.width = scaled.width;
+      view.height = scaled.height;
     }
   }
-#else
-  (void)max_width;
-#endif
   return view;
 }
 

@@ -321,8 +321,8 @@ ToolResult captureViewResult(DisplayContext * context, int max_width)
   if (view->width != view->full_width) {
     note += " (" + std::to_string(view->full_width) + "x" + std::to_string(view->full_height) +
       " in RViz)";
-  } else if (!scalingAvailable() && view->width > max_width) {
-    note += "; this build cannot scale it down to " + std::to_string(max_width) + " wide";
+  } else if (view->width > max_width) {
+    note += "; it could not be scaled down to " + std::to_string(max_width) + " wide";
   }
   result.content.push_back(Json{{"type", "text"}, {"text", note + "."}});
   return result;

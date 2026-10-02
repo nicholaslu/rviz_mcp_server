@@ -42,14 +42,12 @@ struct CapturedView
 /// back and removes both. Uses no Qt image class: the size comes from the
 /// PNG's header.
 ///
-/// `max_width` is honoured only where a build can scale (see scalingAvailable());
-/// elsewhere the picture is returned at the view's own size and `width` says so.
+/// A picture wider than `max_width` is scaled down to it, with the code in
+/// png_image.hpp. If that cannot read the picture, it is returned at the view's
+/// own size, and `width` says so.
 /// On failure returns nothing and says why in `error`.
 std::optional<CapturedView> captureView(
   rviz_common::DisplayContext * context, int max_width, std::string * error);
-
-/// Whether this build scales a capture down to `max_width`.
-bool scalingAvailable();
 
 /// The size a PNG's header gives. False if `png` does not begin as one.
 bool pngSize(const std::string & png, int * width, int * height);

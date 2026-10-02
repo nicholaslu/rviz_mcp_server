@@ -12,6 +12,7 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(Threads REQUIRED)
+find_package(ZLIB REQUIRED)
 
 # What reads RViz, and the panel that hosts the server, need RViz. They are
 # built unless asked not to be, so that the protocol alone can be built and
@@ -47,6 +48,7 @@ add_library(rviz_mcp_core ${rviz_mcp_core_library_type}
   src/base64.cpp
   src/endpoint.cpp
   src/http_listener.cpp
+  src/png_image.cpp
   src/token.cpp
   src/tool.cpp
 )
@@ -64,6 +66,8 @@ target_include_directories(rviz_mcp_core
 target_include_directories(rviz_mcp_core SYSTEM PRIVATE third_party/httplib)
 
 target_link_libraries(rviz_mcp_core PUBLIC Threads::Threads)
+# For the capture: reading a PNG back to shrink it, and writing it again.
+target_link_libraries(rviz_mcp_core PRIVATE ZLIB::ZLIB)
 
 set(rviz_mcp_targets rviz_mcp_core)
 
@@ -82,14 +86,6 @@ if(RVIZ_MCP_WITH_RVIZ)
     src/view_capture.cpp
   )
 
-  # Scaling a capture down needs an image class that can decode and encode a PNG.
-  # Qt's can; the Qt-free substitute's cannot, and there the picture is returned
-  # at the view's own size. Everything else in the tools is free of Qt's image
-  # classes either way.
-  option(RVIZ_MCP_QT_IMAGE_SCALING "Scale captures with Qt's QImage" ON)
-  if(RVIZ_MCP_QT_IMAGE_SCALING)
-    target_compile_definitions(rviz_mcp_tools PRIVATE RVIZ_MCP_QT_IMAGE_SCALING)
-  endif()
   target_include_directories(rviz_mcp_tools
     PUBLIC
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -203,6 +199,11 @@ if(BUILD_TESTING)
   ament_uncrustify(include src test)
   ament_xmllint()
 
+  ament_add_gtest(png_image_test test/png_image_test.cpp)
+  if(TARGET png_image_test)
+    target_link_libraries(png_image_test rviz_mcp_core)
+  endif()
+
   ament_add_gtest(endpoint_test test/endpoint_test.cpp)
   if(TARGET endpoint_test)
     target_link_libraries(endpoint_test rviz_mcp_core)
@@ -236,10 +237,11 @@ ament_export_include_directories(
   include/${PROJECT_NAME}
   include/${PROJECT_NAME}/third_party
 )
+ament_export_dependencies(ZLIB)
 ament_export_libraries(${rviz_mcp_targets})
 ament_export_targets(rviz_mcp_server)
 if(RVIZ_MCP_WITH_RVIZ)
-  ament_export_dependencies(Qt5 rviz_common rviz_default_plugins rviz_rendering tf2)
+  ament_export_dependencies(ZLIB Qt5 rviz_common rviz_default_plugins rviz_rendering tf2)
 endif()
 
 ament_package()
