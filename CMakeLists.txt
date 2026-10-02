@@ -132,11 +132,6 @@ if(RVIZ_MCP_WITH_RVIZ)
       DESTINATION share/${PROJECT_NAME}
     )
 
-    # RViz looks for a class's icon at package://<package>/icons/classes/<name>.svg
-    install(
-      DIRECTORY icons
-      DESTINATION share/${PROJECT_NAME}
-    )
   endif()
 endif()
 
@@ -172,6 +167,14 @@ install(
 install(
   FILES third_party/nlohmann/json.hpp
   DESTINATION include/${PROJECT_NAME}/third_party/nlohmann
+)
+
+# RViz looks for a class's icon at package://<package>/icons/classes/<name>.svg.
+# Installed whether or not the panel is built: RViz Mercury has no Qt panel, but
+# draws this icon on its own MCP Server panel from the same file.
+install(
+  DIRECTORY icons
+  DESTINATION share/${PROJECT_NAME}
 )
 
 install(
