@@ -13,11 +13,27 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(Threads REQUIRED)
 
-# iOS links everything statically; elsewhere this stays a shared library.
+# What reads RViz, and the panel that hosts the server, need RViz. They are
+# built unless asked not to be, so that the protocol alone can be built and
+# tested where RViz is not.
+option(RVIZ_MCP_WITH_RVIZ "Build the tools that read RViz, and the panel" ON)
+
+# iOS links everything statically; elsewhere this is a shared library, with one
+# exception. RViz Mercury builds rviz_default_plugins as a static library, and
+# list_tf_frames casts to its TFWrapper: a shared copy of these libraries would
+# carry a second TFWrapper, the cast would fail, and the TF tree would quietly
+# lose its parents. So they follow rviz_default_plugins into the application.
+set(rviz_mcp_core_library_type SHARED)
 if(DEFINED BUILD_SHARED_LIBS AND NOT BUILD_SHARED_LIBS)
   set(rviz_mcp_core_library_type STATIC)
-else()
-  set(rviz_mcp_core_library_type SHARED)
+elseif(RVIZ_MCP_WITH_RVIZ)
+  find_package(rviz_default_plugins REQUIRED)
+  get_target_property(rviz_mcp_default_plugins_type
+    rviz_default_plugins::rviz_default_plugins TYPE)
+  if(rviz_mcp_default_plugins_type STREQUAL "STATIC_LIBRARY")
+    set(rviz_mcp_core_library_type STATIC)
+    message(STATUS "rviz_default_plugins is static here: building static libraries")
+  endif()
 endif()
 
 # The protocol and the transport. Nothing here knows about RViz or Qt: the
@@ -48,11 +64,6 @@ target_include_directories(rviz_mcp_core
 target_include_directories(rviz_mcp_core SYSTEM PRIVATE third_party/httplib)
 
 target_link_libraries(rviz_mcp_core PUBLIC Threads::Threads)
-
-# What reads RViz, and the panel that hosts the server, need RViz. They are
-# built unless asked not to be, so that the protocol alone can be built and
-# tested where RViz is not.
-option(RVIZ_MCP_WITH_RVIZ "Build the tools that read RViz, and the panel" ON)
 
 set(rviz_mcp_targets rviz_mcp_core)
 
@@ -120,6 +131,11 @@ if(RVIZ_MCP_WITH_RVIZ)
     pluginlib_export_plugin_description_file(rviz_common rviz_mcp_panel_plugin.xml)
     list(APPEND rviz_mcp_targets rviz_mcp_panel)
 
+    install(
+      FILES rviz_mcp_panel_plugin.xml
+      DESTINATION share/${PROJECT_NAME}
+    )
+
     # RViz looks for a class's icon at package://<package>/icons/classes/<name>.svg
     install(
       DIRECTORY icons
@@ -160,11 +176,6 @@ install(
 install(
   FILES third_party/nlohmann/json.hpp
   DESTINATION include/${PROJECT_NAME}/third_party/nlohmann
-)
-
-install(
-  FILES rviz_mcp_panel_plugin.xml
-  DESTINATION share/${PROJECT_NAME}
 )
 
 install(

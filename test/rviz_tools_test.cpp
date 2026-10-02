@@ -17,7 +17,7 @@
 #include <memory>
 #include <string>
 
-#include <QApplication>  // NOLINT: cpplint cannot handle the include order here
+#include <QGuiApplication>  // NOLINT: cpplint cannot handle the include order here
 #include <QCoreApplication>  // NOLINT: cpplint cannot handle the include order here
 #include <QColor>  // NOLINT
 #include <QIcon>  // NOLINT: cpplint cannot handle the include order here
@@ -44,7 +44,8 @@ namespace
 namespace properties = rviz_common::properties;
 
 /// Properties paint icons, so there has to be an application; the offscreen
-/// platform gives one without a window system.
+/// platform gives one without a window system. QGuiApplication, not
+/// QApplication: where RViz is built without widgets there is no QtWidgets.
 class QtEnvironment : public ::testing::Environment
 {
 public:
@@ -54,13 +55,13 @@ public:
     static int argc = 1;
     static char name[] = "rviz_tools_test";
     static char * argv[] = {name, nullptr};
-    application_ = std::make_unique<QApplication>(argc, argv);
+    application_ = std::make_unique<QGuiApplication>(argc, argv);
   }
 
   void TearDown() override {application_.reset();}
 
 private:
-  std::unique_ptr<QApplication> application_;
+  std::unique_ptr<QGuiApplication> application_;
 };
 
 const auto * const kEnvironment = ::testing::AddGlobalTestEnvironment(new QtEnvironment);

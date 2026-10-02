@@ -127,6 +127,19 @@ and an iOS build has nothing to cross-compile for them.
 colcon build --packages-select rviz_mcp_server --cmake-args -DBUILD_TESTING=ON
 ```
 
+To check the tools against the build RViz Mercury uses, which has no widget layer
+and a static `rviz_default_plugins`, put that prefix first for CMake and for the
+loader. `activate` puts the desktop libraries on `DYLD_LIBRARY_PATH`, and the loader
+takes that before an rpath: the test then loads the desktop `librviz_common`, whose
+classes are laid out differently, and fails in ways that look like bugs.
+
+```bash
+MERC=~/Developer/ros2_jazzy/install/apple/mercury-macos
+AMENT_PREFIX_PATH=$MERC:$AMENT_PREFIX_PATH colcon build --packages-select rviz_mcp_server \
+  --cmake-args -DCMAKE_PREFIX_PATH="$MERC;$CMAKE_PREFIX_PATH"
+DYLD_LIBRARY_PATH=$MERC/lib:$DYLD_LIBRARY_PATH ctest   # in the build directory
+```
+
 The protocol tests need no RViz and no network beyond the loopback interface;
 the tools' tests build RViz's properties and displays, on Qt's offscreen
 platform, so they need no window system either.
