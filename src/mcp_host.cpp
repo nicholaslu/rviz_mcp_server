@@ -81,7 +81,7 @@ bool McpHost::start(const Options & options, std::string * error)
   endpoint_options.instructions = instructions();
   token_.clear();
   if (options.allow_network) {
-    token_ = randomToken();
+    token_ = options.token.empty() ? randomToken() : options.token;
     endpoint_options.token = token_;
   }
   network_ = options.allow_network;
@@ -100,6 +100,10 @@ bool McpHost::start(const Options & options, std::string * error)
     token_.clear();
     return false;
   }
+  suspended_ = false;
+  running_ = options;
+  running_.port = listener_->port();  // the one in use, if 0 asked for any
+  running_.token = token_;
   return true;
 }
 
@@ -117,6 +121,29 @@ void McpHost::stop()
   endpoint_.reset();
   token_.clear();
   network_address_.clear();
+  suspended_ = false;  // a stop is a choice; resume() must not undo it
+}
+
+void McpHost::suspend()
+{
+  if (!running()) {
+    return;
+  }
+  const Options how = running_;
+  stop();
+  suspended_options_ = how;
+  suspended_ = true;
+}
+
+bool McpHost::resume(std::string * error)
+{
+  if (!suspended_) {
+    if (error) {
+      *error = "not suspended";
+    }
+    return false;
+  }
+  return start(suspended_options_, error);
 }
 
 bool McpHost::running() const

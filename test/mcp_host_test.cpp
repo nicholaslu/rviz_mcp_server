@@ -136,6 +136,22 @@ TEST(McpHostTest, AllowingTheNetworkMakesATokenAndRequiresIt)
   EXPECT_EQ(200, accepted->status);
 }
 
+TEST(McpHostTest, ATokenCanBeGivenInsteadOfMade)
+{
+  McpHost host(unusedContext(), inlineExecutor());
+  McpHost::Options options;
+  options.port = 0;
+  options.allow_network = true;
+  options.token = "0123456789abcdef0123456789abcdef";
+  ASSERT_TRUE(host.start(options));
+  EXPECT_EQ(options.token, host.token());
+
+  McpHost local(unusedContext(), inlineExecutor());
+  options.allow_network = false;  // a token means nothing for this computer only
+  ASSERT_TRUE(local.start(options));
+  EXPECT_EQ("", local.token());
+}
+
 TEST(McpHostTest, StopsAndStartsAgainWithoutTheOldToken)
 {
   McpHost host(unusedContext(), inlineExecutor());
@@ -157,6 +173,74 @@ TEST(McpHostTest, StopsAndStartsAgainWithoutTheOldToken)
 
   ASSERT_TRUE(host.start(options));
   EXPECT_NE(first, host.token());
+}
+
+TEST(McpHostTest, SuspendingAndResumingKeepsThePortAndTheToken)
+{
+  McpHost host(unusedContext(), inlineExecutor());
+  McpHost::Options options;
+  options.port = 0;  // any: resume has to come back to the one it got
+  options.allow_network = true;
+  ASSERT_TRUE(host.start(options));
+  const int port = host.port();
+  const std::string token = host.token();
+
+  host.suspend();
+  EXPECT_FALSE(host.running());
+  EXPECT_TRUE(host.suspended());
+  httplib::Client gone("127.0.0.1", port);
+  EXPECT_FALSE(gone.Post("/mcp", kInitialize, "application/json"));  // nothing listens
+
+  std::string error;
+  ASSERT_TRUE(host.resume(&error)) << error;
+  EXPECT_TRUE(host.running());
+  EXPECT_FALSE(host.suspended());
+  EXPECT_EQ(port, host.port());
+  EXPECT_EQ(token, host.token());
+
+  // The token a client already holds still works, and a wrong one still does not.
+  httplib::Client client("127.0.0.1", host.port());
+  const httplib::Headers bearer = {{"Authorization", "Bearer " + token}};
+  const auto accepted = client.Post("/mcp", bearer, kInitialize, "application/json");
+  ASSERT_TRUE(accepted);
+  EXPECT_EQ(200, accepted->status);
+  const auto refused = client.Post("/mcp", kInitialize, "application/json");
+  ASSERT_TRUE(refused);
+  EXPECT_EQ(401, refused->status);
+}
+
+TEST(McpHostTest, ACallLogSurvivesASuspension)
+{
+  McpHost host(unusedContext(), inlineExecutor());
+  McpHost::Options options;
+  options.port = 0;
+  ASSERT_TRUE(host.start(options));
+  httplib::Client client("127.0.0.1", host.port());
+  ASSERT_TRUE(client.Post("/mcp", kInitialize, "application/json"));
+  host.suspend();
+  ASSERT_TRUE(host.resume());
+  EXPECT_EQ(1u, host.calls().size());
+}
+
+TEST(McpHostTest, AStopIsNotUndoneByResume)
+{
+  McpHost host(unusedContext(), inlineExecutor());
+  McpHost::Options options;
+  options.port = 0;
+  std::string error;
+
+  EXPECT_FALSE(host.resume(&error));  // never started
+  EXPECT_FALSE(error.empty());
+
+  ASSERT_TRUE(host.start(options));
+  host.suspend();
+  host.stop();  // the person turned it off while it was away
+  EXPECT_FALSE(host.suspended());
+  EXPECT_FALSE(host.resume());
+  EXPECT_FALSE(host.running());
+
+  host.suspend();  // not running: nothing to remember
+  EXPECT_FALSE(host.suspended());
 }
 
 TEST(McpHostTest, ReportsAPortThatIsTaken)

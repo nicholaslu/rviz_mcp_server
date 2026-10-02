@@ -48,6 +48,9 @@ public:
     /// 0 lets the system choose; port() says which.
     int port = 8931;
     bool allow_network = false;
+    /// A token to use instead of making one, for a restart that has to keep the
+    /// one clients already hold. Ignored unless the network is allowed.
+    std::string token;
   };
 
   /// Runs a task on the thread that may touch RViz - the main thread - and
@@ -73,6 +76,19 @@ public:
   /// Release the calls that wait for the main thread, then stop the server.
   /// Call it from the main thread, as the executor's tasks are waiting for it.
   void stop();
+
+  /// Stop listening but remember how: the port in use, whether the network is
+  /// allowed, and the token. For an application the system is about to freeze,
+  /// as iPadOS does to one in the background, whose sockets are not to be
+  /// relied on afterwards. Does nothing if the server is not running.
+  void suspend();
+
+  /// Listen again as suspend() left it, on the same port and with the same
+  /// token. False if the server was not suspended - a stop in between forgets
+  /// it - or if the port can no longer be bound, the reason in `error`.
+  bool resume(std::string * error = nullptr);
+
+  bool suspended() const {return suspended_;}
 
   bool running() const;
   int port() const;
@@ -105,6 +121,10 @@ private:
   std::unique_ptr<HttpListener> listener_;
   std::string token_;
   bool network_ = false;
+  /// How the running server was started, with the port and token it really has.
+  Options running_;
+  Options suspended_options_;
+  bool suspended_ = false;
   /// What another computer types to reach this one, or empty if it is not known.
   std::string network_address_;
 
