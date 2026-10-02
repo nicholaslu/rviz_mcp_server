@@ -237,7 +237,8 @@ ament_export_include_directories(
   include/${PROJECT_NAME}
   include/${PROJECT_NAME}/third_party
 )
-ament_export_dependencies(ZLIB)
+# What the exported targets name, so that a package that finds this one finds them too.
+ament_export_dependencies(Threads ZLIB)
 ament_export_libraries(${rviz_mcp_targets})
 ament_export_targets(rviz_mcp_server)
 if(RVIZ_MCP_WITH_RVIZ)
