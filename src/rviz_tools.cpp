@@ -441,7 +441,10 @@ void registerRvizTools(ToolRegistry & registry, DisplayContext * context)
       "list_displays", "List displays",
       "List every display in RViz with whether it is enabled and its status: the worst level "
       "(ok, warning, error) and each message, such as 'No transform from [laser] to [map]'. "
-      "Start here to find out why something is not showing.",
+      "Start here to find out why something is not showing. A display that is enabled with "
+      "status ok but shows 0 messages is not proof that all is well, and not proof that nothing "
+      "is publishing: RViz drops messages whose frame has no transform to the fixed frame "
+      "without saying so. See the server instructions.",
       noArguments(), true,
       [context](const Json &) {
         Json displays = Json::array();

@@ -54,7 +54,13 @@ const char kInstructions[] =
   "This server reports RViz's own state: what its displays show and why they may not, the "
   "global options, the TF tree, and the 3D view itself. It does not reach topics, services or "
   "parameters. To find out why something is not showing, start with list_displays and read the "
-  "status of the display in question, then list_tf_frames if it names a transform.";
+  "status of the display in question, then list_tf_frames if it names a transform.\n\n"
+  "One thing it cannot tell you. A display that is enabled and subscribed, with status ok, "
+  "but showing 0 messages, may have no data arriving, or may be receiving data that RViz drops "
+  "because the message's frame has no transform to the fixed frame. RViz does not say which, "
+  "and this server cannot see topics. To tell them apart, use a tool that can read the topic: "
+  "whether anything publishes it, and the frame_id of its messages. Then compare that frame "
+  "with list_tf_frames. Do not conclude that nothing is publishing from this server alone.";
 
 std::string randomToken()
 {
