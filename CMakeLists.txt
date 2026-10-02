@@ -122,9 +122,12 @@ if(APPLE)
 else()
   set(rviz_mcp_rpath "$ORIGIN")
 endif()
+# The build tree uses the same rpath, so that installing does not rewrite it: on macOS
+# the rewrite fails, noisily, on a library installed before, and drowns real errors.
 set_target_properties(${rviz_mcp_targets} PROPERTIES
   INSTALL_RPATH "${rviz_mcp_rpath}"
   INSTALL_RPATH_USE_LINK_PATH TRUE
+  BUILD_WITH_INSTALL_RPATH TRUE
 )
 
 install(
