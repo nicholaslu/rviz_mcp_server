@@ -48,6 +48,7 @@ add_library(rviz_mcp_core ${rviz_mcp_core_library_type}
   src/base64.cpp
   src/endpoint.cpp
   src/http_listener.cpp
+  src/network_address.cpp
   src/png_image.cpp
   src/token.cpp
   src/tool.cpp

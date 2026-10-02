@@ -105,6 +105,8 @@ private:
   std::unique_ptr<HttpListener> listener_;
   std::string token_;
   bool network_ = false;
+  /// What another computer types to reach this one, or empty if it is not known.
+  std::string network_address_;
 
   mutable std::mutex mutex_;
   std::deque<CallRecord> calls_;

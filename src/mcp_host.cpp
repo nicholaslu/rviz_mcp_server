@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "rviz_mcp_server/network_address.hpp"
 #include "rviz_mcp_server/rviz_tools.hpp"
 #include "rviz_mcp_server/token.hpp"
 
@@ -84,6 +85,7 @@ bool McpHost::start(const Options & options, std::string * error)
     endpoint_options.token = token_;
   }
   network_ = options.allow_network;
+  network_address_ = network_ ? localNetworkAddress() : std::string();
 
   endpoint_ = std::make_unique<McpEndpoint>(std::move(endpoint_options), tools_, executor_);
   endpoint_->setCallObserver([this](const CallRecord & call) {record(call);});
@@ -114,6 +116,7 @@ void McpHost::stop()
   listener_.reset();
   endpoint_.reset();
   token_.clear();
+  network_address_.clear();
 }
 
 bool McpHost::running() const
@@ -136,8 +139,13 @@ std::string McpHost::url() const
   if (!running()) {
     return "";
   }
-  return "http://" + std::string(network_ ? "<this-computer>" : "127.0.0.1") + ":" +
-         std::to_string(port()) + "/mcp";
+  // For the network, the address another computer would type; if this one has
+  // none that can be found, a name to replace, which says so.
+  std::string host = "127.0.0.1";
+  if (network_) {
+    host = network_address_.empty() ? "<this-computer>" : network_address_;
+  }
+  return "http://" + host + ":" + std::to_string(port()) + "/mcp";
 }
 
 std::string McpHost::claudeCommand() const

@@ -23,6 +23,7 @@
 #include "httplib.h"  // NOLINT(build/include_subdir): the vendored header is not in a subdirectory
 #include "rviz_common/display_context.hpp"
 #include "rviz_mcp_server/mcp_host.hpp"
+#include "rviz_mcp_server/network_address.hpp"
 
 namespace rviz_mcp_server
 {
@@ -116,7 +117,13 @@ TEST(McpHostTest, AllowingTheNetworkMakesATokenAndRequiresIt)
   const std::string token = host.token();
   EXPECT_EQ(32u, token.size());
   EXPECT_NE(std::string::npos, host.claudeCommand().find("Authorization: Bearer " + token));
-  EXPECT_NE(std::string::npos, host.url().find("<this-computer>"));
+  // The address another computer would type, so that the command can be pasted
+  // as it stands; the placeholder only where this one has none.
+  const std::string where = localNetworkAddress();
+  EXPECT_NE(
+    std::string::npos,
+    host.url().find(where.empty() ? std::string("<this-computer>") : where));
+  EXPECT_EQ(std::string::npos, host.url().find("127.0.0.1"));
 
   httplib::Client client("127.0.0.1", host.port());
   auto refused = client.Post("/mcp", kInitialize, "application/json");

@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstdio>
 #include <functional>
 #include <stdexcept>
 #include <string>
@@ -23,6 +24,7 @@
 
 #include "rviz_mcp_server/base64.hpp"
 #include "rviz_mcp_server/endpoint.hpp"
+#include "rviz_mcp_server/network_address.hpp"
 #include "rviz_mcp_server/token.hpp"
 
 namespace rviz_mcp_server
@@ -520,6 +522,23 @@ TEST(Base64Test, RefusesWhatIsNotBase64AndAcceptsMissingPadding)
   EXPECT_FALSE(base64Decode("Zm9v!").has_value());
   EXPECT_FALSE(base64Decode("Zm 9v").has_value());
   EXPECT_EQ("foob", *base64Decode("Zm9vYg"));
+}
+
+TEST(NetworkAddressTest, IsEmptyOrADottedQuadThatIsNotLoopbackOrLinkLocal)
+{
+  const std::string address = localNetworkAddress();
+  if (address.empty()) {
+    GTEST_SKIP() << "this computer has no address on a network";
+  }
+  unsigned a = 0, b = 0, c = 0, d = 0;
+  char rest = 0;
+  ASSERT_EQ(4, std::sscanf(address.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &rest)) << address;
+  EXPECT_LT(a, 256u);
+  EXPECT_LT(b, 256u);
+  EXPECT_LT(c, 256u);
+  EXPECT_LT(d, 256u);
+  EXPECT_NE(127u, a);
+  EXPECT_FALSE(a == 169 && b == 254);
 }
 
 TEST(TokenTest, IsThirtyTwoHexDigitsAndDiffersEachTime)
