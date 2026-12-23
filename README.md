@@ -78,9 +78,11 @@ something could be lost:
 | `save_config` over a file that exists | Yes |
 | `save_config` over a file this server made since it was started, unchanged by anything else | No |
 
-"Saved" is RViz's own mark (the `*` of its window; in RViz Mercury, any full save
-counts) together with the server's record of what its tools changed, as RViz does
-not notice changes made just after a load. No answer in two minutes, or no,
+"Saved" means written whole to some file, not necessarily the open one. It is
+judged by RViz's own mark together with the server's record of what its tools
+changed, as RViz does not notice changes made just after a load. `save_config` to
+another file than the open one leaves the window marked as modified, so closing
+RViz still asks about the open file; the copy is remembered until anything changes. No answer in two minutes, or no,
 leaves everything as it was, and the reply says what can be done without asking.
 The check is made again as the file is written or loaded.
 

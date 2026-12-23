@@ -14,6 +14,11 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
 #include <QString>  // NOLINT: cpplint cannot handle the include order here
 
 #include "frame_file.hpp"  // NOLINT(build/include_subdir): private to the package
@@ -78,6 +83,30 @@ TEST(SplitPanelsTest, AFileWithoutItOrWithoutPanelsGivesAList)
   EXPECT_FALSE(none.found);
   EXPECT_EQ(rviz_common::Config::List, none.others.getType());
   EXPECT_EQ(0, none.others.listLength());
+}
+
+TEST(SameFileTest, HoweverTheFileIsWritten)
+{
+  char pattern[] = "/tmp/rviz_mcp_same_XXXXXX";
+  const std::string directory = mkdtemp(pattern);
+  const std::string path = directory + "/a.rviz";
+  std::ofstream(path) << "x\n";
+  std::ofstream(directory + "/b.rviz") << "x\n";
+  std::filesystem::create_symlink(path, directory + "/link.rviz");
+
+  EXPECT_TRUE(sameFile(path, path));
+  EXPECT_TRUE(sameFile(path, directory + "/./a.rviz"));
+  EXPECT_TRUE(sameFile(path, directory + "/link.rviz"));
+  EXPECT_TRUE(sameFile(path, std::filesystem::relative(path).string()));
+  setenv("HOME", directory.c_str(), 1);
+  EXPECT_TRUE(sameFile(path, "~/a.rviz"));
+  if (std::filesystem::exists(directory + "/A.rviz")) {  // a filesystem that ignores case
+    EXPECT_TRUE(sameFile(path, directory + "/A.rviz"));
+  }
+  EXPECT_FALSE(sameFile(path, directory + "/b.rviz"));  // the same contents, another file
+  EXPECT_FALSE(sameFile(path, directory + "/missing.rviz"));
+  EXPECT_FALSE(sameFile(path, ""));
+  std::filesystem::remove_all(directory);
 }
 
 }  // namespace

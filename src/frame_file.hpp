@@ -15,6 +15,7 @@
 #ifndef FRAME_FILE_HPP_
 #define FRAME_FILE_HPP_
 
+#include <memory>
 #include <string>
 
 #include <QString>  // NOLINT: cpplint cannot handle the include order here
@@ -44,6 +45,35 @@ SplitPanels splitPanels(const rviz_common::Config & panels, const QString & clas
 
 /// The file RViz's window has open.
 std::string currentFile(const rviz_common::VisualizationFrame & frame);
+
+/// Whether two paths name one file, however each is written.
+bool sameFile(const std::string & path, const std::string & other);
+
+/// What RViz's window holds that no file has. RViz counts changes as saved once
+/// the whole is written anywhere, and its Save As then works on the new file. A
+/// tool's copy written elsewhere leaves the open file without them, so the window
+/// stays marked, and that there is a copy is remembered here.
+class FrameSaves
+{
+public:
+  FrameSaves(
+    rviz_common::VisualizationFrame & frame, rviz_common::VisualizationManager & manager);
+  ~FrameSaves();
+
+  /// Write the window's whole configuration to `path`. The window's mark is
+  /// cleared only where `path` is the file it has open.
+  bool save(const std::string & path, std::string * error);
+
+  /// Whether there is something that is in no file.
+  bool unsaved() const;
+
+private:
+  class Copy;
+
+  rviz_common::VisualizationFrame & frame_;
+  rviz_common::VisualizationManager & manager_;
+  std::unique_ptr<Copy> copy_;  // of all there is now, unless stale
+};
 
 /// Open `path` as the window's File > Open does - displays, tools and views,
 /// panels, window and dock layout, the window's file name and recent files -

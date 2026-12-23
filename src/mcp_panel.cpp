@@ -16,6 +16,7 @@
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -164,16 +165,12 @@ McpHost::Application McpPanel::application()
     dynamic_cast<rviz_common::VisualizationManager *>(getDisplayContext());
   if (frame && manager) {
     application.files.current = [frame] {return currentFile(*frame);};
-    // The window's own mark, which saving and opening by hand clear too.
-    application.files.unsaved = [frame] {return frame->isWindowModified();};
     // The whole window's configuration, panels and geometry too, as Save does.
-    application.files.save = [frame](const std::string & path, std::string * error) {
-        if (frame->saveDisplayConfig(QString::fromStdString(path))) {
-          return true;
-        }
-        *error = frame->getErrorMessage().toStdString();
-        return false;
+    auto saves = std::make_shared<FrameSaves>(*frame, *manager);
+    application.files.save = [saves](const std::string & path, std::string * error) {
+        return saves->save(path, error);
       };
+    application.files.unsaved = [saves] {return saves->unsaved();};
     application.files.load =
       [this, frame, manager](const std::string & path, std::string * error) {
         return openKeepingPanel(*frame, *manager, *this, getClassId(), path, error);

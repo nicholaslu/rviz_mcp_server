@@ -16,9 +16,16 @@
 
 #include <algorithm>
 #include <exception>
+#include <filesystem>
+#include <memory>
 #include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 #include <QAction>  // NOLINT: cpplint cannot handle the include order here
+#include <QDir>  // NOLINT
+#include <QEvent>  // NOLINT
 #include <QFileInfo>  // NOLINT
 #include <QMenu>  // NOLINT
 #include <QPushButton>  // NOLINT
@@ -45,6 +52,17 @@ namespace
 /// renames them fails to compile here. Never constructed.
 struct Frame : rviz_common::VisualizationFrame
 {
+  using Panels = std::vector<std::pair<rviz_common::Panel *, rviz_common::PanelDockWidget *>>;
+
+  static Panels panels(const rviz_common::VisualizationFrame & frame)
+  {
+    Panels all;
+    for (const auto & record : frame.*(&Frame::custom_panels_)) {
+      all.emplace_back(record.panel, record.dock);
+    }
+    return all;
+  }
+
   static std::string file(const rviz_common::VisualizationFrame & frame)
   {
     return frame.*(&Frame::display_config_file_);
@@ -270,6 +288,83 @@ SplitPanels splitPanels(const rviz_common::Config & panels, const QString & clas
     split.others.listAppendNew().copy(panel);
   }
   return split;
+}
+
+bool sameFile(const std::string & path, const std::string & other)
+{
+  std::string second = other;
+  if (second.rfind("~/", 0) == 0) {
+    second = QDir::homePath().toStdString() + second.substr(1);
+  }
+  std::error_code unknown;
+  return std::filesystem::equivalent(path, second, unknown) && !unknown;
+}
+
+/// Watches for anything changing after a copy was written: what RViz's window
+/// marks itself modified for, which it cannot say a second time.
+class FrameSaves::Copy : public QObject
+{
+public:
+  Copy(rviz_common::VisualizationFrame & frame, rviz_common::VisualizationManager & manager)
+  : frame_(frame), panels_(Frame::panels(frame))
+  {
+    const auto changed = [this] {changed_ = true;};
+    connect(&manager, &rviz_common::VisualizationManager::configChanged, this, changed);
+    frame.installEventFilter(this);
+    for (const auto & [panel, dock] : panels_) {
+      connect(panel, &rviz_common::Panel::configChanged, this, changed);
+      connect(dock->toggleViewAction(), &QAction::triggered, this, changed);
+      connect(dock, &rviz_common::PanelDockWidget::closed, this, changed);
+      dock->installEventFilter(this);
+    }
+  }
+
+  bool stillAll() const {return !changed_ && Frame::panels(frame_) == panels_;}
+
+  bool eventFilter(QObject * watched, QEvent * event) override
+  {
+    // A move or resize is a change of layout. A mark that is cleared means
+    // saved or opened since, so that this copy speaks of something older.
+    if (event->type() == QEvent::Move || event->type() == QEvent::Resize ||
+      (watched == &frame_ && event->type() == QEvent::ModifiedChange &&
+      !frame_.isWindowModified()))
+    {
+      changed_ = true;
+    }
+    return false;
+  }
+
+private:
+  rviz_common::VisualizationFrame & frame_;
+  const Frame::Panels panels_;
+  bool changed_ = false;
+};
+
+FrameSaves::FrameSaves(
+  rviz_common::VisualizationFrame & frame, rviz_common::VisualizationManager & manager)
+: frame_(frame), manager_(manager) {}
+
+FrameSaves::~FrameSaves() = default;
+
+bool FrameSaves::save(const std::string & path, std::string * error)
+{
+  const bool was_modified = frame_.isWindowModified();
+  if (!frame_.saveDisplayConfig(QString::fromStdString(path))) {
+    *error = frame_.getErrorMessage().toStdString();
+    return false;
+  }
+  copy_.reset();
+  // Asked after writing, when both exist if they are one.
+  if (was_modified && !sameFile(path, currentFile(frame_))) {
+    frame_.setWindowModified(true);
+    copy_ = std::make_unique<Copy>(frame_, manager_);
+  }
+  return true;
+}
+
+bool FrameSaves::unsaved() const
+{
+  return frame_.isWindowModified() && !(copy_ && copy_->stillAll());
 }
 
 std::string currentFile(const rviz_common::VisualizationFrame & frame)
