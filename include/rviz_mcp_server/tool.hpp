@@ -35,6 +35,9 @@ struct ToolResult
   Json content = Json::array();
   Json structured;  // null when there is none
   bool is_error = false;
+  /// What became of the call, for the host's log, where "ok" or "error" says
+  /// too little: "published", "declined", "no answer". Not sent to the client.
+  std::string outcome;
 
   static ToolResult text(const std::string & text);
 
@@ -59,10 +62,16 @@ struct Confirmation
   std::string message;  // what will change, with the names and paths involved
   /// False when nothing could be lost, so that nobody need be asked.
   bool needed = true;
-  /// With `needed` false: what said so, asked again in the same task as the
-  /// handler and just before it, as things may have changed in between. A
-  /// result refuses the call.
+  /// Run in the same task as the handler and just before it, whether the person
+  /// agreed or nobody had to be asked, as things may have changed since the
+  /// question was made. A result refuses the call.
   std::function<std::optional<ToolResult>()> still;
+  /// The question is about a place in the 3D view: it is asked without keeping
+  /// the person from looking around.
+  bool in_view = false;
+  /// Draws what is asked about, on the handler's thread as the question is
+  /// put, and returns what takes it away again.
+  std::function<std::function<void()>()> show;
   /// What the agent can do instead when nobody answers.
   std::string otherwise;
 };
@@ -76,6 +85,8 @@ struct Tool
   /// Phase 1 tools that only read RViz, and the visual-only writes, are not
   /// destructive either way; this says whether the tool changes anything.
   bool read_only = true;
+  /// Set for a tool that sends something out of RViz, which a robot may act on.
+  bool publishes = false;
   ToolHandler handler;
   /// Set for a tool that may run only after the person at RViz agrees. It runs
   /// on the same thread as the handler and fills in the question, or says that

@@ -40,8 +40,13 @@ const char * McpHost::instructions()
     "This server reports RViz's own state: what its displays show and why they may not, the "
     "global options, the TF tree, and the 3D view itself. It can also change what RViz shows: "
     "add, remove and configure displays, set the view, choose the current tool, and read, save "
-    "and load .rviz files. It publishes "
-    "nothing and cannot move a robot. It does not reach topics, services or parameters. To find "
+    "and load .rviz files.\n\n"
+    "Three tools reach a robot: publish_goal_pose, publish_pose_estimate and publish_point send "
+    "one message as RViz's toolbar tools do. Every single one is put to the person at RViz, and "
+    "nothing is sent unless they allow it; use them only when asked to move or localize the "
+    "robot, and with someone there to answer. Success means the message was published, not that "
+    "anything received or accepted it. Nothing else here publishes anything.\n\n"
+    "It does not reach topics, services or parameters otherwise. To find "
     "out why something is not showing, start with list_displays and read the status of the "
     "display in question, then list_tf_frames if it names a transform.\n\n"
     "Saving and loading ask the person at RViz only when something could be lost: save_config "
@@ -86,6 +91,8 @@ bool McpHost::start(const Options & options, std::string * error)
     registerRvizTools(tools_, context_);
     scene_ = makeContextScene(context_, application_.files);
     history_ = registerEditingTools(tools_, *scene_);
+    publishing_ = makeContextPublishScene(context_);
+    registerPublishTools(tools_, publishing_);
     tools_registered_ = true;
   }
 
@@ -135,6 +142,9 @@ void McpHost::stop()
   token_.clear();
   network_address_.clear();
   suspended_ = false;  // a stop is a choice; resume() must not undo it
+  if (publishing_) {
+    publishing_->hide();  // the mark of a question that was still open
+  }
   if (history_) {
     history_->made.clear();  // a file is this server's own only while it runs
   }

@@ -292,10 +292,13 @@ Json McpEndpoint::toolListResult(bool modern) const
       {"inputSchema", tool.input_schema},
       {"annotations", Json{
           {"readOnlyHint", tool.read_only},
-          // What RViz shows is the whole of this server's world; nothing here
-          // reaches outside it.
-          {"openWorldHint", false}}},
+          // What RViz shows is the whole of this server's world, but for the
+          // tools that publish.
+          {"openWorldHint", tool.publishes}}},
     };
+    if (tool.publishes) {
+      entry["annotations"]["destructiveHint"] = true;
+    }
     if (!tool.title.empty()) {
       entry["title"] = tool.title;
     }
@@ -316,32 +319,48 @@ bool McpEndpoint::runOnHost(std::function<void()> task)
     task();
     return true;
   }
+  enum class Phase {queued, running, done, abandoned};
   struct State
   {
     std::mutex mutex;
-    std::condition_variable done_changed;
-    bool done = false;
+    std::condition_variable changed;
+    Phase phase = Phase::queued;
   };
   auto state = std::make_shared<State>();
   // The task may outlive this call, if the host's thread is slow, so it holds
-  // its own copies of everything it touches.
+  // its own copies of everything it touches. One nobody waits for any more is
+  // not run: the caller has been told that nothing was done.
   executor_(
     [state, task = std::move(task)]() {
+      {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->phase == Phase::abandoned) {
+          return;
+        }
+        state->phase = Phase::running;
+      }
       task();
       {
         std::lock_guard<std::mutex> lock(state->mutex);
-        state->done = true;
+        state->phase = Phase::done;
       }
-      state->done_changed.notify_all();
+      state->changed.notify_all();
     });
   // Waited for in short turns, so that shutdown() is noticed.
   const auto deadline = std::chrono::steady_clock::now() + options_.call_timeout;
   std::unique_lock<std::mutex> lock(state->mutex);
-  while (!state->done) {
-    if (closing_ || std::chrono::steady_clock::now() >= deadline) {
+  while (state->phase != Phase::done) {
+    // A task that has begun is waited for, so that what is said of it is true;
+    // except when shutting down, as its thread may be the one that waits.
+    if (closing_) {
+      state->phase = Phase::abandoned;
       return false;
     }
-    state->done_changed.wait_for(lock, std::chrono::milliseconds(20), [&] {return state->done;});
+    if (state->phase == Phase::queued && std::chrono::steady_clock::now() >= deadline) {
+      state->phase = Phase::abandoned;
+      return false;
+    }
+    state->changed.wait_for(lock, std::chrono::milliseconds(20));
   }
   return true;
 }
@@ -383,7 +402,8 @@ ToolResult McpEndpoint::runTool(const Tool & tool, const Json & arguments)
   return std::move(*result);
 }
 
-std::optional<ToolResult> McpEndpoint::confirm(Tool & tool, const Json & arguments)
+std::optional<ToolResult> McpEndpoint::confirm(
+  Tool & tool, const Json & arguments, const Json & id, const std::function<bool()> & gone)
 {
   Confirmer confirmer;
   {
@@ -415,14 +435,23 @@ std::optional<ToolResult> McpEndpoint::confirm(Tool & tool, const Json & argumen
   }
   const std::string otherwise = prepared->question.otherwise.empty() ?
     std::string() : " " + prepared->question.otherwise;
+  // One task with the handler, so that nothing comes between the two.
+  tool.handler =
+    [still = prepared->question.still, gone, handler = tool.handler](const Json & given) {
+      if (gone && gone()) {
+        ToolResult left = ToolResult::error(
+          "The client stopped waiting, so nothing was done.");
+        left.outcome = "cancelled";
+        return left;
+      }
+      if (still) {
+        if (auto refusal = still()) {
+          return *refusal;
+        }
+      }
+      return handler(given);
+    };
   if (!prepared->question.needed) {
-    if (auto still = prepared->question.still) {
-      // One task with the handler, so that nothing comes between the two.
-      tool.handler = [still, handler = tool.handler](const Json & given) {
-          auto refusal = still();
-          return refusal ? *refusal : handler(given);
-        };
-    }
     return std::nullopt;
   }
   if (!confirmer) {
@@ -442,9 +471,20 @@ std::optional<ToolResult> McpEndpoint::confirm(Tool & tool, const Json & argumen
     std::condition_variable changed;
     std::optional<bool> yes;
     std::function<void()> dismiss;
+    std::function<void()> hide;  // takes away what show drew
   };
   auto answer = std::make_shared<Answer>();
+  {
+    std::lock_guard<std::mutex> lock(pending_mutex_);
+    pending_id_ = id;
+    pending_cancelled_ = false;
+  }
   auto ask = [answer, confirmer, question = prepared->question]() {
+      if (question.show) {
+        auto hide = question.show();
+        std::lock_guard<std::mutex> lock(answer->mutex);
+        answer->hide = std::move(hide);
+      }
       auto dismiss = confirmer(
         question, [answer](bool yes) {
           {
@@ -458,6 +498,31 @@ std::optional<ToolResult> McpEndpoint::confirm(Tool & tool, const Json & argumen
       std::lock_guard<std::mutex> lock(answer->mutex);
       answer->dismiss = std::move(dismiss);
     };
+  // Run on the host's thread without waiting: at shutdown that thread is the
+  // one stopping the server.
+  auto finish = [this, answer](bool take_away_question) {
+      auto tidy = [answer, take_away_question]() {
+          std::function<void()> dismiss;
+          std::function<void()> hide;
+          {
+            std::lock_guard<std::mutex> lock(answer->mutex);
+            dismiss = take_away_question ? answer->dismiss : nullptr;
+            hide = std::move(answer->hide);
+            answer->hide = nullptr;
+          }
+          if (dismiss) {
+            dismiss();
+          }
+          if (hide) {
+            hide();
+          }
+        };
+      if (executor_) {
+        executor_(tidy);
+      } else {
+        tidy();
+      }
+    };
   if (!runOnHost(ask)) {
     asking_ = false;
     return notRun(closing_);
@@ -465,42 +530,55 @@ std::optional<ToolResult> McpEndpoint::confirm(Tool & tool, const Json & argumen
 
   const auto deadline = std::chrono::steady_clock::now() + options_.confirmation_timeout;
   std::optional<bool> yes;
+  bool cancelled = false;
   {
     std::unique_lock<std::mutex> lock(answer->mutex);
     while (!answer->yes && !closing_ && std::chrono::steady_clock::now() < deadline) {
+      {
+        std::lock_guard<std::mutex> pending(pending_mutex_);
+        cancelled = pending_cancelled_;
+      }
+      if (cancelled || (gone && gone())) {
+        cancelled = true;
+        break;
+      }
       answer->changed.wait_for(lock, std::chrono::milliseconds(20));
     }
     yes = answer->yes;
   }
+  {
+    std::lock_guard<std::mutex> lock(pending_mutex_);
+    cancelled = cancelled || pending_cancelled_;
+    pending_id_ = nullptr;
+  }
+  cancelled = cancelled || (gone && gone());
+  finish(!yes || cancelled);
   asking_ = false;
+
+  auto refused = [](const std::string & outcome, const std::string & message) {
+      ToolResult result = ToolResult::error(message);
+      result.outcome = outcome;
+      return result;
+    };
+  if (closing_) {
+    return refused("server stopped", "The server is shutting down, so nothing was done.");
+  }
+  if (cancelled) {
+    return refused("cancelled", "The client stopped waiting, so nothing was done.");
+  }
   if (!yes) {
-    // Take the question away, without waiting: at shutdown the host's thread
-    // is the one stopping the server.
-    auto dismiss = [answer]() {
-        std::function<void()> close;
-        {
-          std::lock_guard<std::mutex> lock(answer->mutex);
-          close = answer->dismiss;
-        }
-        if (close) {
-          close();
-        }
-      };
-    if (executor_) {
-      executor_(dismiss);
-    } else {
-      dismiss();
-    }
-    return ToolResult::error(
-      "The person did not answer in time, so nothing was done." + otherwise);
+    return refused(
+      "no answer", "The person did not answer in time, so nothing was done." + otherwise);
   }
   if (!*yes) {
-    return ToolResult::error("The person at RViz declined, so nothing was done.");
+    return refused("declined", "The person at RViz declined, so nothing was done.");
   }
   return std::nullopt;
 }
 
-Json McpEndpoint::callTool(const Json & params, const std::string & client, bool modern)
+Json McpEndpoint::callTool(
+  const Json & params, const std::string & client, bool modern, const Json & id,
+  const std::function<bool()> & gone)
 {
   const auto started = std::chrono::steady_clock::now();
   const std::string name = stringField(params, "name");
@@ -516,7 +594,7 @@ Json McpEndpoint::callTool(const Json & params, const std::string & client, bool
   }
   std::optional<ToolResult> refused;
   if (tool->confirmation) {
-    refused = confirm(*tool, arguments);
+    refused = confirm(*tool, arguments, id, gone);
   }
   result = refused ? std::move(*refused) : runTool(*tool, arguments);
 
@@ -528,6 +606,7 @@ Json McpEndpoint::callTool(const Json & params, const std::string & client, bool
   record.arguments = truncated(
     arguments.dump(-1, ' ', false, Json::error_handler_t::replace), kArgumentSummaryBytes);
   record.is_error = result.is_error;
+  record.outcome = result.outcome;
   record.duration_ms = std::chrono::duration<double, std::milli>(
     std::chrono::steady_clock::now() - started).count();
   CallObserver observer;
@@ -594,7 +673,18 @@ HttpResponse McpEndpoint::handle(const HttpRequest & request)
     return errorResponse(400, id, kInvalidRequest, "Not a JSON-RPC 2.0 request");
   }
   if (!message.contains("id")) {
-    return acceptedResponse();  // a notification, whatever it is
+    // A client of the older revisions says this way that it no longer wants an
+    // answer. Ids of different clients may coincide; the mistake that makes is
+    // to do nothing.
+    if (message["method"] == "notifications/cancelled" && message.contains("params") &&
+      message["params"].is_object() && message["params"].contains("requestId"))
+    {
+      std::lock_guard<std::mutex> lock(pending_mutex_);
+      if (!pending_id_.is_null() && message["params"]["requestId"] == pending_id_) {
+        pending_cancelled_ = true;
+      }
+    }
+    return acceptedResponse();  // any other notification
   }
 
   const std::string method = message["method"];
@@ -685,7 +775,7 @@ HttpResponse McpEndpoint::handle(const HttpRequest & request)
       return result_response(toolListResult(modern));
     }
     if (method == "tools/call") {
-      return result_response(callTool(params, client, modern));
+      return result_response(callTool(params, client, modern, id, request.gone));
     }
   } catch (const std::invalid_argument & error) {
     return errorResponse(200, id, kInvalidParams, error.what());

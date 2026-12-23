@@ -25,6 +25,11 @@
 
 #include "httplib.h"  // NOLINT(build/include_subdir): the vendored header is not in a subdirectory
 
+#ifndef _WIN32
+#include <poll.h>
+#include <sys/socket.h>
+#endif
+
 namespace rviz_mcp_server
 {
 
@@ -38,6 +43,46 @@ bool isLoopback(const std::string & host)
 {
   return host == "127.0.0.1" || host == "localhost" || host == "::1";
 }
+
+#ifndef _WIN32
+// The connection whose request this thread is serving.
+thread_local socket_t serving = INVALID_SOCKET;
+
+/// Whether the other end of `socket` has closed it.
+bool hasLeft(socket_t socket)
+{
+  pollfd watched{socket, POLLIN, 0};
+  if (poll(&watched, 1, 0) <= 0) {
+    return false;  // nothing to read, so still there
+  }
+  char next;
+  return recv(socket, &next, 1, MSG_PEEK) <= 0;  // else another request waits
+}
+
+/// cpp-httplib does not tell a handler which connection it serves; a handler
+/// that waits for a person has to know when nobody waits for it any more.
+class WatchedServer : public httplib::Server
+{
+private:
+  // As Server has it, in the vendored version, but for noting the socket.
+  bool process_and_close_socket(socket_t socket) override
+  {
+    serving = socket;
+    const bool served = httplib::detail::process_server_socket(
+      svr_sock_, socket, keep_alive_max_count_, keep_alive_timeout_sec_,
+      read_timeout_sec_, read_timeout_usec_, write_timeout_sec_, write_timeout_usec_,
+      [this](httplib::Stream & stream, bool close_connection, bool & connection_closed) {
+        return process_request(stream, close_connection, connection_closed, nullptr);
+      });
+    serving = INVALID_SOCKET;
+    httplib::detail::shutdown_socket(socket);
+    httplib::detail::close_socket(socket);
+    return served;
+  }
+};
+#else
+using WatchedServer = httplib::Server;
+#endif
 
 }  // namespace
 
@@ -83,6 +128,9 @@ void HttpListener::serveRoutes(httplib::Server & server)
           [](unsigned char c) {return static_cast<char>(std::tolower(c));});
         in.headers[name] = header.second;
       }
+#ifndef _WIN32
+      in.gone = [socket = serving] {return hasLeft(socket);};
+#endif
       const HttpResponse out = endpoint_.handle(in);
       response.status = out.status;
       for (const auto & header : out.headers) {
@@ -126,7 +174,7 @@ bool HttpListener::start(std::string * error)
     return fail("listening beyond this machine needs a token");
   }
 
-  impl_->server = std::make_unique<httplib::Server>();
+  impl_->server = std::make_unique<WatchedServer>();
   auto & server = *impl_->server;
   serveRoutes(server);
 

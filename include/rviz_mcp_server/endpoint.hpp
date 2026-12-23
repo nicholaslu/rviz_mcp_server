@@ -37,6 +37,9 @@ struct HttpRequest
   std::string body;
 
   std::string header(const std::string & lower_case_name) const;
+  /// True once the client has gone without waiting for the response. Unset
+  /// where that cannot be known.
+  std::function<bool()> gone;
 };
 
 struct HttpResponse
@@ -56,6 +59,7 @@ struct CallRecord
   std::string tool;       // empty unless a tool call
   std::string arguments;  // a short rendering, never the full payload
   bool is_error = false;
+  std::string outcome;    // as ToolResult has it; empty if ok or error says all
   double duration_ms = 0.0;
 };
 
@@ -125,9 +129,13 @@ private:
   Json initializeResult(const Json & params) const;
   Json discoverResult() const;
   Json toolListResult(bool modern) const;
-  Json callTool(const Json & params, const std::string & client, bool modern);
+  /// `gone`, if set, says that the client no longer waits for the answer.
+  Json callTool(
+    const Json & params, const std::string & client, bool modern, const Json & id,
+    const std::function<bool()> & gone);
   ToolResult runTool(const Tool & tool, const Json & arguments);
-  std::optional<ToolResult> confirm(Tool & tool, const Json & arguments);
+  std::optional<ToolResult> confirm(
+    Tool & tool, const Json & arguments, const Json & id, const std::function<bool()> & gone);
   bool runOnHost(std::function<void()> task);
 
   Options options_;
@@ -137,6 +145,11 @@ private:
   mutable std::mutex observer_mutex_;
   std::atomic<bool> closing_{false};
   Confirmer confirmer_;
+  /// The id of the call whose question is open, and whether its client has
+  /// said that it no longer wants the answer.
+  std::mutex pending_mutex_;
+  Json pending_id_;
+  bool pending_cancelled_ = false;
   std::atomic<bool> asking_{false};
 };
 

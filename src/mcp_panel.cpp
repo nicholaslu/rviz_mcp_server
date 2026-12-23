@@ -35,6 +35,7 @@
 #include <QPushButton>  // NOLINT
 #include <QSpinBox>  // NOLINT
 #include <QTableWidget>  // NOLINT
+#include <QTimer>  // NOLINT
 #include <QVBoxLayout>  // NOLINT
 
 #include "pluginlib/class_list_macros.hpp"
@@ -53,6 +54,10 @@ namespace
 constexpr int kDefaultPort = 8931;
 // The newest calls are kept; a long session does not grow the table without bound.
 constexpr int kMaxCallRows = 500;
+// How long before a question about the robot can be allowed, and how far from
+// the window's lower edge it is put.
+constexpr int kArmDelayMs = 1500;
+constexpr int kArmMargin = 40;
 
 QLineEdit * readOnlyLine(const QString & placeholder)
 {
@@ -144,12 +149,30 @@ McpHost::Application McpPanel::application()
       auto * refuse = box->addButton("Don't Allow", QMessageBox::RejectRole);
       box->setDefaultButton(refuse);
       box->setEscapeButton(refuse);
+      if (question.in_view) {
+        // The person may want to look at where it goes, so this one is beside
+        // the window and stays above it, and blocks nothing.
+        box->setWindowModality(Qt::NonModal);
+        box->setWindowFlags(box->windowFlags() | Qt::Tool);
+        box->setAttribute(Qt::WA_MacAlwaysShowToolWindow);
+        // Not to be allowed by a click that was meant for what was there before.
+        allow->setEnabled(false);
+        QTimer::singleShot(kArmDelayMs, allow, [allow] {allow->setEnabled(true);});
+      }
       QObject::connect(
         box, &QDialog::finished, this, [box, allow, answer] {
           answer(box->clickedButton() == allow);
           box->deleteLater();
         });
-      box->open();
+      if (question.in_view) {
+        box->show();
+        const QRect around = window()->frameGeometry();
+        box->move(
+          around.center().x() - box->width() / 2, around.bottom() - box->height() - kArmMargin);
+        QApplication::alert(window());
+      } else {
+        box->open();
+      }
       QPointer<QMessageBox> shown(box);
       return std::function<void()>(
         [shown] {
@@ -320,6 +343,7 @@ void McpPanel::showCall(const CallRecord & record)
     QString::fromStdString(record.client),
     call,
     QString::fromStdString(record.arguments),
+    !record.outcome.empty() ? QString::fromStdString(record.outcome) :
     record.is_error ? QString("error") : QString("ok"),
     QString::number(record.duration_ms, 'f', 0),
   };

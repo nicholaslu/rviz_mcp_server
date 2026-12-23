@@ -25,6 +25,7 @@
 #include "rviz_mcp_server/editing_tools.hpp"
 #include "rviz_mcp_server/endpoint.hpp"
 #include "rviz_mcp_server/http_listener.hpp"
+#include "rviz_mcp_server/publish.hpp"
 #include "rviz_mcp_server/scene.hpp"
 #include "rviz_mcp_server/tool.hpp"
 
@@ -129,6 +130,7 @@ private:
   Executor executor_;
   Application application_;
   std::unique_ptr<Scene> scene_;
+  std::shared_ptr<PublishScene> publishing_;
   /// What the editing tools remember between calls.
   std::shared_ptr<EditHistory> history_;
   ToolRegistry tools_;
