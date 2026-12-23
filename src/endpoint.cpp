@@ -207,6 +207,12 @@ void McpEndpoint::shutdown()
   closing_ = true;
 }
 
+void McpEndpoint::setConfirmer(Confirmer confirmer)
+{
+  std::lock_guard<std::mutex> lock(observer_mutex_);
+  confirmer_ = std::move(confirmer);
+}
+
 void McpEndpoint::setCallObserver(CallObserver observer)
 {
   std::lock_guard<std::mutex> lock(observer_mutex_);
@@ -304,54 +310,182 @@ Json McpEndpoint::toolListResult(bool modern) const
   return result;
 }
 
-ToolResult McpEndpoint::runTool(const Tool & tool, const Json & arguments)
+bool McpEndpoint::runOnHost(std::function<void()> task)
 {
+  if (!executor_) {
+    task();
+    return true;
+  }
   struct State
   {
     std::mutex mutex;
     std::condition_variable done_changed;
     bool done = false;
-    ToolResult result;
   };
   auto state = std::make_shared<State>();
   // The task may outlive this call, if the host's thread is slow, so it holds
   // its own copies of everything it touches.
-  auto task = [state, handler = tool.handler, arguments]() {
-      ToolResult result;
-      try {
-        result = handler(arguments);
-      } catch (const std::exception & error) {
-        result = ToolResult::error(std::string("The tool failed: ") + error.what());
-      } catch (...) {
-        result = ToolResult::error("The tool failed.");
-      }
+  executor_(
+    [state, task = std::move(task)]() {
+      task();
       {
         std::lock_guard<std::mutex> lock(state->mutex);
-        state->result = std::move(result);
         state->done = true;
       }
       state->done_changed.notify_all();
-    };
-
-  if (!executor_) {
-    task();
-    return std::move(state->result);
-  }
-  executor_(task);
+    });
   // Waited for in short turns, so that shutdown() is noticed.
   const auto deadline = std::chrono::steady_clock::now() + options_.call_timeout;
   std::unique_lock<std::mutex> lock(state->mutex);
   while (!state->done) {
-    if (closing_) {
-      return ToolResult::error("The server is shutting down.");
-    }
-    if (std::chrono::steady_clock::now() >= deadline) {
-      return ToolResult::error(
-        "RViz did not run the tool in time. It may be busy, or its window may be closed.");
+    if (closing_ || std::chrono::steady_clock::now() >= deadline) {
+      return false;
     }
     state->done_changed.wait_for(lock, std::chrono::milliseconds(20), [&] {return state->done;});
   }
-  return std::move(state->result);
+  return true;
+}
+
+namespace
+{
+
+ToolResult notRun(bool closing)
+{
+  return ToolResult::error(
+    closing ? "The server is shutting down." :
+    "RViz did not run the tool in time. It may be busy, or its window may be closed.");
+}
+
+/// Run `body`, turning anything it throws into a result the model can read.
+ToolResult guarded(const std::function<ToolResult()> & body)
+{
+  try {
+    return body();
+  } catch (const std::exception & error) {
+    return ToolResult::error(std::string("The tool failed: ") + error.what());
+  } catch (...) {
+    return ToolResult::error("The tool failed.");
+  }
+}
+
+}  // namespace
+
+ToolResult McpEndpoint::runTool(const Tool & tool, const Json & arguments)
+{
+  auto result = std::make_shared<ToolResult>();
+  if (!runOnHost(
+      [result, handler = tool.handler, arguments]() {
+        *result = guarded([&] {return handler(arguments);});
+      }))
+  {
+    return notRun(closing_);
+  }
+  return std::move(*result);
+}
+
+std::optional<ToolResult> McpEndpoint::confirm(const Tool & tool, const Json & arguments)
+{
+  Confirmer confirmer;
+  {
+    std::lock_guard<std::mutex> lock(observer_mutex_);
+    confirmer = confirmer_;
+  }
+  if (!confirmer) {
+    return ToolResult::error(
+      "This RViz has no way to ask the person to confirm, so nothing was done.");
+  }
+
+  struct Prepared
+  {
+    Confirmation question;
+    std::optional<ToolResult> refusal;
+  };
+  auto prepared = std::make_shared<Prepared>();
+  if (!runOnHost(
+      [prepared, ask = tool.confirmation, arguments]() {
+        const ToolResult failed = guarded(
+          [&] {
+            prepared->refusal = ask(arguments, prepared->question);
+            return ToolResult();
+          });
+        if (failed.is_error) {
+          prepared->refusal = failed;
+        }
+      }))
+  {
+    return notRun(closing_);
+  }
+  if (prepared->refusal) {
+    return prepared->refusal;
+  }
+
+  // One question at a time: a second dialogue over the first is how someone
+  // ends up agreeing to the wrong thing.
+  if (asking_.exchange(true)) {
+    return ToolResult::error(
+      "RViz is already asking the person about another call. Try again after they answer.");
+  }
+  struct Answer
+  {
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::optional<bool> yes;
+    std::function<void()> dismiss;
+  };
+  auto answer = std::make_shared<Answer>();
+  auto ask = [answer, confirmer, question = prepared->question]() {
+      auto dismiss = confirmer(
+        question, [answer](bool yes) {
+          {
+            std::lock_guard<std::mutex> lock(answer->mutex);
+            if (!answer->yes) {
+              answer->yes = yes;
+            }
+          }
+          answer->changed.notify_all();
+        });
+      std::lock_guard<std::mutex> lock(answer->mutex);
+      answer->dismiss = std::move(dismiss);
+    };
+  if (!runOnHost(ask)) {
+    asking_ = false;
+    return notRun(closing_);
+  }
+
+  const auto deadline = std::chrono::steady_clock::now() + options_.confirmation_timeout;
+  std::optional<bool> yes;
+  {
+    std::unique_lock<std::mutex> lock(answer->mutex);
+    while (!answer->yes && !closing_ && std::chrono::steady_clock::now() < deadline) {
+      answer->changed.wait_for(lock, std::chrono::milliseconds(20));
+    }
+    yes = answer->yes;
+  }
+  asking_ = false;
+  if (!yes) {
+    // Take the question away, without waiting: at shutdown the host's thread
+    // is the one stopping the server.
+    auto dismiss = [answer]() {
+        std::function<void()> close;
+        {
+          std::lock_guard<std::mutex> lock(answer->mutex);
+          close = answer->dismiss;
+        }
+        if (close) {
+          close();
+        }
+      };
+    if (executor_) {
+      executor_(dismiss);
+    } else {
+      dismiss();
+    }
+    return ToolResult::error("The person did not answer in time, so nothing was done.");
+  }
+  if (!*yes) {
+    return ToolResult::error("The person at RViz declined, so nothing was done.");
+  }
+  return std::nullopt;
 }
 
 Json McpEndpoint::callTool(const Json & params, const std::string & client, bool modern)
@@ -368,7 +502,11 @@ Json McpEndpoint::callTool(const Json & params, const std::string & client, bool
   if (!arguments.is_object()) {
     throw std::invalid_argument("The arguments of a tool call must be an object");
   }
-  result = runTool(*tool, arguments);
+  std::optional<ToolResult> refused;
+  if (tool->confirmation) {
+    refused = confirm(*tool, arguments);
+  }
+  result = refused ? std::move(*refused) : runTool(*tool, arguments);
 
   CallRecord record;
   record.time = std::chrono::system_clock::now();

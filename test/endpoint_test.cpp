@@ -14,9 +14,11 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -424,6 +426,146 @@ TEST_F(EndpointTest, ShutdownReleasesACallThatIsWaitingForTheHost)
   EXPECT_TRUE(body(response)["result"]["isError"]);
 
   EXPECT_EQ(503, endpoint.handle(legacyRequest("ping")).status);
+}
+
+class ConfirmationTest : public EndpointTest
+{
+protected:
+  void SetUp() override
+  {
+    EndpointTest::SetUp();
+    Tool risky;
+    risky.name = "risky";
+    risky.read_only = false;
+    risky.confirmation = [](const Json & arguments, Confirmation & question)
+      -> std::optional<ToolResult> {
+        if (arguments.value("bad", false)) {
+          return ToolResult::error("bad arguments");
+        }
+        question.title = "Do the risky thing?";
+        return std::nullopt;
+      };
+    risky.handler = [this](const Json &) {
+        ++ran;
+        return ToolResult::text("done");
+      };
+    tools.add(risky);
+  }
+
+  Json call(McpEndpoint & endpoint, const Json & arguments = Json::object())
+  {
+    return body(
+      endpoint.handle(
+        legacyRequest("tools/call", Json{{"name", "risky"}, {"arguments", arguments}})))["result"];
+  }
+
+  /// A person who answers `yes` as soon as they are asked.
+  McpEndpoint::Confirmer answering(bool yes)
+  {
+    return [this, yes](const Confirmation & question, std::function<void(bool)> answer) {
+             asked.push_back(question.title);
+             answer(yes);
+             return std::function<void()>([] {});
+           };
+  }
+
+  int ran = 0;
+  std::vector<std::string> asked;
+};
+
+TEST_F(ConfirmationTest, RunsOnlyAfterTheyAgree)
+{
+  auto endpoint = make();
+  endpoint.setConfirmer(answering(true));
+  EXPECT_FALSE(call(endpoint)["isError"]);
+  EXPECT_EQ(1, ran);
+  ASSERT_EQ(1u, asked.size());
+  EXPECT_EQ("Do the risky thing?", asked[0]);
+}
+
+TEST_F(ConfirmationTest, DoesNothingWhenTheyDecline)
+{
+  auto endpoint = make();
+  endpoint.setConfirmer(answering(false));
+  EXPECT_TRUE(call(endpoint)["isError"]);
+  EXPECT_EQ(0, ran);
+}
+
+TEST_F(ConfirmationTest, DoesNothingWhenTheHostCannotAsk)
+{
+  auto endpoint = make();
+  EXPECT_TRUE(call(endpoint)["isError"]);
+  EXPECT_EQ(0, ran);
+}
+
+TEST_F(ConfirmationTest, ArgumentsThatCannotWorkAreRefusedWithoutAsking)
+{
+  auto endpoint = make();
+  endpoint.setConfirmer(answering(true));
+  EXPECT_TRUE(call(endpoint, Json{{"bad", true}})["isError"]);
+  EXPECT_TRUE(asked.empty());
+  EXPECT_EQ(0, ran);
+}
+
+TEST_F(ConfirmationTest, NoAnswerInTimeTakesTheQuestionAway)
+{
+  McpEndpoint::Options options;
+  options.confirmation_timeout = std::chrono::milliseconds(50);
+  auto endpoint = make(options);
+  bool dismissed = false;
+  std::function<void(bool)> late;
+  endpoint.setConfirmer(
+    [&](const Confirmation &, std::function<void(bool)> answer) {
+      late = std::move(answer);
+      return std::function<void()>([&] {dismissed = true;});
+    });
+  EXPECT_TRUE(call(endpoint)["isError"]);
+  EXPECT_TRUE(dismissed);
+  late(true);  // a click that arrives afterwards changes nothing
+  EXPECT_EQ(0, ran);
+}
+
+TEST_F(ConfirmationTest, ShutdownReleasesACallWaitingForAnAnswer)
+{
+  auto endpoint = make();
+  endpoint.setConfirmer(
+    [](const Confirmation &, std::function<void(bool)>) {
+      return std::function<void()>([] {});
+    });
+  Json result;
+  std::thread caller([&] {result = call(endpoint);});
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const auto started = std::chrono::steady_clock::now();
+  endpoint.shutdown();
+  caller.join();
+  EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(2));
+  EXPECT_TRUE(result["isError"]);
+  EXPECT_EQ(0, ran);
+}
+
+TEST_F(ConfirmationTest, OnlyOneQuestionIsOpenAtATime)
+{
+  McpEndpoint::Options options;
+  options.confirmation_timeout = std::chrono::seconds(5);
+  auto endpoint = make(options);
+  std::function<void(bool)> first;
+  std::atomic<bool> open{false};
+  endpoint.setConfirmer(
+    [&](const Confirmation &, std::function<void(bool)> answer) {
+      first = std::move(answer);
+      open = true;
+      return std::function<void()>([] {});
+    });
+  Json result;
+  std::thread caller([&] {result = call(endpoint);});
+  while (!open) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_TRUE(call(endpoint)["isError"]);
+  first(true);
+  caller.join();
+  EXPECT_FALSE(result["isError"]);
+  EXPECT_EQ(1, ran);
 }
 
 TEST_F(EndpointTest, TheObserverSeesWhoCalledWhatWithAShortSummary)

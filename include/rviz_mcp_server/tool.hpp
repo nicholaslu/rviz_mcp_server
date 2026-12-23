@@ -52,6 +52,13 @@ struct ToolResult
 /// the main thread - never on a network thread.
 using ToolHandler = std::function<ToolResult(const Json & arguments)>;
 
+/// What the person at RViz is asked before a tool runs.
+struct Confirmation
+{
+  std::string title;    // one line: what an agent asks to do
+  std::string message;  // what will change, with the names and paths involved
+};
+
 struct Tool
 {
   std::string name;
@@ -62,6 +69,12 @@ struct Tool
   /// destructive either way; this says whether the tool changes anything.
   bool read_only = true;
   ToolHandler handler;
+  /// Set for a tool that runs only after the person at RViz agrees. It runs on
+  /// the same thread as the handler and fills in the question; returning a
+  /// result instead refuses the call without asking, for arguments that could
+  /// never work.
+  std::function<std::optional<ToolResult>(const Json & arguments, Confirmation & question)>
+  confirmation;
 };
 
 /// The tools a server offers, in the order they were added, so that tools/list

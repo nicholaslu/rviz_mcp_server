@@ -20,6 +20,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -83,11 +84,23 @@ public:
     std::vector<std::string> allowed_origins;
     /// How long a tool call may wait for the host's thread.
     std::chrono::milliseconds call_timeout = std::chrono::seconds(30);
+    /// How long the person has to answer a confirmation.
+    std::chrono::milliseconds confirmation_timeout = std::chrono::seconds(120);
   };
 
   /// Runs a task on the thread that may touch RViz and returns at once.
   using Executor = std::function<void (std::function<void ()>)>;
   using CallObserver = std::function<void (const CallRecord &)>;
+
+  /// Puts a question to the person at RViz and returns at once, on the
+  /// executor's thread. `answer` is called, once, with what they chose; the
+  /// function returned takes the question away if no answer is wanted any more.
+  using Confirmer = std::function<std::function<void ()>(
+        const Confirmation & question, std::function<void(bool)> answer)>;
+
+  /// A tool that needs confirming is refused while no confirmer is set, so
+  /// that a host which cannot ask changes nothing.
+  void setConfirmer(Confirmer confirmer);
 
   /// Without an executor a tool runs on the calling thread.
   McpEndpoint(Options options, ToolRegistry & tools, Executor executor = nullptr);
@@ -114,6 +127,8 @@ private:
   Json toolListResult(bool modern) const;
   Json callTool(const Json & params, const std::string & client, bool modern);
   ToolResult runTool(const Tool & tool, const Json & arguments);
+  std::optional<ToolResult> confirm(const Tool & tool, const Json & arguments);
+  bool runOnHost(std::function<void()> task);
 
   Options options_;
   ToolRegistry & tools_;
@@ -121,6 +136,8 @@ private:
   CallObserver observer_;
   mutable std::mutex observer_mutex_;
   std::atomic<bool> closing_{false};
+  Confirmer confirmer_;
+  std::atomic<bool> asking_{false};
 };
 
 }  // namespace rviz_mcp_server
