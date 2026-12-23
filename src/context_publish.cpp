@@ -117,7 +117,8 @@ public:
     }
     if (kind == PublishKind::pose_estimate) {
       auto value = [properties](const char * name) {
-          return properties->subProp(name)->getValue().toString().toStdString();
+          return QString::number(properties->subProp(name)->getValue().toDouble(), 'g', 3)
+                 .toStdString();
         };
       target.covariance = "x " + value("Covariance x") + ", y " + value("Covariance y") +
         ", yaw " + value("Covariance yaw");
