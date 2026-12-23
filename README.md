@@ -42,7 +42,9 @@ same code runs wherever the server does.
 
 ## Tools
 
-The first six read RViz; the rest change what it shows. None publishes anything.
+The first six read RViz; the next ones change what it shows and publish nothing.
+The last three send one message to a robot, each time after a yes at RViz, see
+[Sending something to a robot](#sending-something-to-a-robot).
 
 | Tool | What it gives |
 |---|---|
@@ -59,6 +61,9 @@ The first six read RViz; the rest change what it shows. None publishes anything.
 | `list_tools`, `set_current_tool` | The tools, and which is current. A tool acts only when the person clicks in the view |
 | `read_config` | The configuration as it is, or a `.rviz` file's contents |
 | `save_config`, `load_config` | Write or load a `.rviz` file. The person at RViz is asked **when something could be lost**, see below |
+| `publish_goal_pose` | As 2D Goal Pose: `x`, `y`, `yaw` (radians) in `frame`. **Always asks** |
+| `publish_pose_estimate` | As 2D Pose Estimate, the same arguments; it moves where the robot thinks it is. **Always asks** |
+| `publish_point` | As Publish Point: `x`, `y`, `z` in `frame`. **Always asks** |
 
 Only absolute paths (or `~/...`) ending in `.rviz` are read or written. Loading
 does what File > Open does. On the desktop that is the displays, tools and views,
@@ -97,6 +102,44 @@ The parent of a frame comes from the TF buffer behind RViz's TF transformer,
 as RViz's own TF display gets it. With another transformer in use there are
 frame names and no tree, and the result says so.
 
+## Sending something to a robot
+
+The three publishing tools are the only ones that reach beyond RViz. There is no
+tool for other topics, services, actions, parameters or velocity commands.
+
+**Every call asks the person at RViz.** There is no "always allow", no setting or
+environment variable that skips it, and `Autostart` changes nothing. No answer in
+two minutes, "Don't Allow", or a host with no way to ask sends nothing.
+
+The question says which of the three it is, the topic, how many subscribers it
+has (and says so when there are none), the frame, the position, the heading in
+degrees and, for a pose estimate, the covariance. While it is open a magenta
+arrow or ball in the 3D view marks the place. The mark is only drawn: it is not
+published, not saved and not listed with the displays. The question does not
+cover the view and can be left open while the view is turned: a small window on
+the desktop, a card at the lower edge of the view in RViz Mercury. No button is
+its default, and "Allow" can be pressed only a moment after it appears.
+
+The message is sent by the publisher of RViz's own toolbar tool, so topic, QoS,
+covariance and message are those of a click with that tool; the agent cannot
+name a topic. `load_config` can bring in a configuration with other topics,
+which is why the topic is in the question. With no tool of that kind in the
+toolbar, or more than one, the call is refused and nobody is asked.
+
+`frame` must be given and must be the Fixed Frame, as a click in the view is.
+Numbers that are not finite are refused. Nothing is sent, and the agent is told
+to ask again, if before the answer the Fixed Frame, the tool, its topic or its
+settings change, or something begins to listen where the question said nothing
+did. Nothing is sent either when the client stops waiting (it closes the
+connection or cancels the request) or the server is stopped.
+
+One yes sends one message, once. Success means that it was published, not that
+anything received or accepted it, or that a robot will get there.
+
+The confirmation guards the MCP connection, not the computer: a program that can
+drive the screen can press the button, and one with a shell and ROS can publish
+without RViz.
+
 ## The panel
 
 Add *MCP Server* from Panels > Add New Panel. It does nothing until you press
@@ -107,7 +150,8 @@ Add *MCP Server* from Panels > Add New Panel. It does nothing until you press
   request; the token and the command to give Claude Code are shown beside the
   address.
 - Every call is listed with who made it, the tool, a short summary of the
-  arguments, and how long it took.
+  arguments, what became of it (`published`, `declined`, `no answer`,
+  `cancelled`, `changed`, `server stopped`, or `ok`/`error`), and how long it took.
 - The port and the network choice are kept in the `.rviz` file. Whether the
   server runs is not: it is never started by opening a file. For unattended
   use a configuration may carry `Autostart: true` on the panel, written by
