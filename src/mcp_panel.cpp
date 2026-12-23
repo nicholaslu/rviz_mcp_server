@@ -28,7 +28,9 @@
 #include <QHeaderView>  // NOLINT
 #include <QLabel>  // NOLINT
 #include <QLineEdit>  // NOLINT
+#include <QMessageBox>  // NOLINT
 #include <QMetaObject>  // NOLINT
+#include <QPointer>  // NOLINT
 #include <QPushButton>  // NOLINT
 #include <QSpinBox>  // NOLINT
 #include <QTableWidget>  // NOLINT
@@ -37,6 +39,7 @@
 #include "pluginlib/class_list_macros.hpp"
 #include "rviz_common/config.hpp"
 #include "rviz_common/display_context.hpp"
+#include "rviz_common/visualization_frame.hpp"
 
 namespace rviz_mcp_server
 {
@@ -123,8 +126,66 @@ McpPanel::~McpPanel()
   stop();
 }
 
+McpHost::Application McpPanel::application()
+{
+  McpHost::Application application;
+  application.confirmer =
+    [this](const Confirmation & question, std::function<void(bool)> answer) {
+      auto * box = new QMessageBox(
+        QMessageBox::Question, QString::fromStdString(question.title),
+        QString::fromStdString(question.message), QMessageBox::NoButton, window());
+      box->setTextFormat(Qt::PlainText);  // a path is not markup
+      box->setText(QString::fromStdString(question.title));
+      box->setInformativeText(QString::fromStdString(question.message));
+      auto * allow = box->addButton("Allow", QMessageBox::AcceptRole);
+      auto * refuse = box->addButton("Don't Allow", QMessageBox::RejectRole);
+      box->setDefaultButton(refuse);
+      box->setEscapeButton(refuse);
+      QObject::connect(
+        box, &QDialog::finished, this, [box, allow, answer] {
+          answer(box->clickedButton() == allow);
+          box->deleteLater();
+        });
+      box->open();
+      QPointer<QMessageBox> shown(box);
+      return std::function<void()>(
+        [shown] {
+          if (shown) {
+            shown->reject();
+          }
+        });
+    };
+
+  auto * frame = dynamic_cast<rviz_common::VisualizationFrame *>(
+    getDisplayContext()->getWindowManager());
+  if (frame) {
+    application.files.current = [this] {return config_file_;};
+    // The whole window's configuration, panels and geometry too, as Save does.
+    application.files.save = [frame](const std::string & path, std::string * error) {
+        if (frame->saveDisplayConfig(QString::fromStdString(path))) {
+          return true;
+        }
+        *error = frame->getErrorMessage().toStdString();
+        return false;
+      };
+  }
+  // Loading takes the displays, tools and views alone, so that the panels, this
+  // one among them, stay; the window goes on naming the file it had open.
+  application.files.load_note =
+    "The panels and the window stay as they are, and the file that is open keeps its name: "
+    "saving in RViz afterwards writes the loaded displays into it.";
+  return application;
+}
+
 void McpPanel::onInitialize()
 {
+  if (auto * frame = dynamic_cast<rviz_common::VisualizationFrame *>(
+      getDisplayContext()->getWindowManager()))
+  {
+    connect(
+      frame, &rviz_common::VisualizationFrame::displayConfigFileChanged, this,
+      [this](const QString & path) {config_file_ = path.toStdString();});
+  }
   if (autostart_) {
     toggle_->setChecked(true);
   }
@@ -190,7 +251,8 @@ bool McpPanel::start()
     getDisplayContext(),
     [this](std::function<void()> task) {
       QMetaObject::invokeMethod(this, std::move(task), Qt::QueuedConnection);
-    });
+    },
+    application());
   host_->setCallListener(
     [this](const CallRecord & record) {
       QMetaObject::invokeMethod(
