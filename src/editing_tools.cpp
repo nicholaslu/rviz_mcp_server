@@ -766,7 +766,8 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
 
   add(
     registry, "load_config", "Load a configuration",
-    "Replace RViz's displays, tools, views and global options with those of a .rviz file. The "
+    "Open a .rviz file in RViz, replacing its displays, tools, views and global options - and "
+    "on the desktop its panels and window layout as well, except the MCP Server panel. The "
     "person at RViz is asked first, as anything not saved is lost.",
     objectSchema(Json{{"path", Json{{"type", "string"}}}}, {"path"}), false,
     [s](const Json & arguments) {

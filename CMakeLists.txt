@@ -119,6 +119,7 @@ if(RVIZ_MCP_WITH_RVIZ)
     # The header is named so that moc finds it: it is not beside the source.
     add_library(rviz_mcp_panel SHARED
       include/rviz_mcp_server/mcp_panel.hpp
+      src/frame_file.cpp
       src/mcp_panel.cpp
     )
     set_target_properties(rviz_mcp_panel PROPERTIES AUTOMOC ON)
@@ -228,6 +229,14 @@ if(BUILD_TESTING)
     ament_add_gtest(editing_tools_test test/editing_tools_test.cpp)
     if(TARGET editing_tools_test)
       target_link_libraries(editing_tools_test rviz_mcp_tools)
+    endif()
+
+    if(TARGET rviz_mcp_panel)
+      ament_add_gtest(frame_file_test test/frame_file_test.cpp)
+      if(TARGET frame_file_test)
+        target_link_libraries(frame_file_test rviz_mcp_panel)
+        target_include_directories(frame_file_test PRIVATE src)
+      endif()
     endif()
 
     ament_add_gtest(mcp_host_test test/mcp_host_test.cpp)
