@@ -498,6 +498,42 @@ TEST_F(ConfirmationTest, DoesNothingWhenTheHostCannotAsk)
   EXPECT_EQ(0, ran);
 }
 
+TEST_F(ConfirmationTest, WhenNoQuestionIsNeededItRunsUnlessThingsHaveChanged)
+{
+  bool changed = false;
+  Tool safe;
+  safe.name = "safe";
+  safe.confirmation = [&changed](const Json &, Confirmation & question)
+    -> std::optional<ToolResult> {
+      question.needed = false;
+      question.still = [&changed]() -> std::optional<ToolResult> {
+          if (changed) {
+            return ToolResult::error("changed");
+          }
+          return std::nullopt;
+        };
+      return std::nullopt;
+    };
+  safe.handler = [this](const Json &) {
+      ++ran;
+      return ToolResult::text("done");
+    };
+  tools.add(safe);
+  auto endpoint = make();  // nobody to ask, and none is needed
+  auto run = [&] {
+      return body(
+        endpoint.handle(
+          legacyRequest(
+            "tools/call",
+            Json{{"name", "safe"}, {"arguments", Json::object()}})))["result"];
+    };
+  EXPECT_FALSE(run()["isError"]);
+  EXPECT_EQ(1, ran);
+  changed = true;
+  EXPECT_TRUE(run()["isError"]);
+  EXPECT_EQ(1, ran);
+}
+
 TEST_F(ConfirmationTest, ArgumentsThatCannotWorkAreRefusedWithoutAsking)
 {
   auto endpoint = make();

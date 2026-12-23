@@ -17,6 +17,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -56,6 +57,9 @@ struct ConfigFiles
   std::function<std::string()> current;
   std::function<bool(const std::string & path, std::string * error)> load;
   std::function<bool(const std::string & path, std::string * error)> save;
+  /// Whether RViz holds changes that are in no file. Without it that cannot be
+  /// known, and the answer is taken to be yes.
+  std::function<bool()> unsaved;
   /// What the person is told loading will mean for the file they have open.
   std::string load_note;
 };
@@ -89,6 +93,8 @@ public:
   /// The configuration as RViz has it now, in the .rviz file format.
   virtual std::string configText() = 0;
   virtual std::string currentFile() = 0;
+  /// Whether RViz holds changes that are in no file; nothing if it cannot say.
+  virtual std::optional<bool> unsaved() = 0;
   virtual std::string loadNote() = 0;
   virtual bool loadConfig(const std::string & path, std::string * error) = 0;
   virtual bool saveConfig(const std::string & path, std::string * error) = 0;

@@ -57,6 +57,14 @@ struct Confirmation
 {
   std::string title;    // one line: what an agent asks to do
   std::string message;  // what will change, with the names and paths involved
+  /// False when nothing could be lost, so that nobody need be asked.
+  bool needed = true;
+  /// With `needed` false: what said so, asked again in the same task as the
+  /// handler and just before it, as things may have changed in between. A
+  /// result refuses the call.
+  std::function<std::optional<ToolResult>()> still;
+  /// What the agent can do instead when nobody answers.
+  std::string otherwise;
 };
 
 struct Tool
@@ -69,8 +77,9 @@ struct Tool
   /// destructive either way; this says whether the tool changes anything.
   bool read_only = true;
   ToolHandler handler;
-  /// Set for a tool that runs only after the person at RViz agrees. It runs on
-  /// the same thread as the handler and fills in the question; returning a
+  /// Set for a tool that may run only after the person at RViz agrees. It runs
+  /// on the same thread as the handler and fills in the question, or says that
+  /// none is needed this time; returning a
   /// result instead refuses the call without asking, for arguments that could
   /// never work.
   std::function<std::optional<ToolResult>(const Json & arguments, Confirmation & question)>

@@ -156,6 +156,14 @@ public:
 
   std::string currentFile() override {return files_.current ? files_.current() : std::string();}
 
+  std::optional<bool> unsaved() override
+  {
+    if (files_.unsaved) {
+      return files_.unsaved();
+    }
+    return std::nullopt;
+  }
+
   std::string loadNote() override {return files_.load_note;}
 
   bool loadConfig(const std::string & path, std::string * error) override

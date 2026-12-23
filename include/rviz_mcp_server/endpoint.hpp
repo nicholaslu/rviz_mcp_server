@@ -127,7 +127,7 @@ private:
   Json toolListResult(bool modern) const;
   Json callTool(const Json & params, const std::string & client, bool modern);
   ToolResult runTool(const Tool & tool, const Json & arguments);
-  std::optional<ToolResult> confirm(const Tool & tool, const Json & arguments);
+  std::optional<ToolResult> confirm(Tool & tool, const Json & arguments);
   bool runOnHost(std::function<void()> task);
 
   Options options_;

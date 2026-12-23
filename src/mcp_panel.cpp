@@ -164,6 +164,8 @@ McpHost::Application McpPanel::application()
     dynamic_cast<rviz_common::VisualizationManager *>(getDisplayContext());
   if (frame && manager) {
     application.files.current = [frame] {return currentFile(*frame);};
+    // The window's own mark, which saving and opening by hand clear too.
+    application.files.unsaved = [frame] {return frame->isWindowModified();};
     // The whole window's configuration, panels and geometry too, as Save does.
     application.files.save = [frame](const std::string & path, std::string * error) {
         if (frame->saveDisplayConfig(QString::fromStdString(path))) {

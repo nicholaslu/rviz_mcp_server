@@ -40,10 +40,15 @@ const char * McpHost::instructions()
     "This server reports RViz's own state: what its displays show and why they may not, the "
     "global options, the TF tree, and the 3D view itself. It can also change what RViz shows: "
     "add, remove and configure displays, set the view, choose the current tool, and read, save "
-    "and load .rviz files (saving and loading ask the person at RViz first). It publishes "
+    "and load .rviz files. It publishes "
     "nothing and cannot move a robot. It does not reach topics, services or parameters. To find "
     "out why something is not showing, start with list_displays and read the status of the "
     "display in question, then list_tf_frames if it names a transform.\n\n"
+    "Saving and loading ask the person at RViz only when something could be lost: save_config "
+    "when it would replace a file this server did not make or something else has changed since, "
+    "load_config when RViz has changes that are in no file. Nobody may be there to answer. To "
+    "work without them, save to a new file before loading, and keep saving to files you made."
+    "\n\n"
     "One thing it cannot tell you. A display that is enabled and subscribed, with status ok, "
     "but showing 0 messages, may have no data arriving, or may be receiving data that RViz drops "
     "because the message's frame has no transform to the fixed frame. RViz does not say which, "
@@ -80,7 +85,7 @@ bool McpHost::start(const Options & options, std::string * error)
   if (!tools_registered_) {
     registerRvizTools(tools_, context_);
     scene_ = makeContextScene(context_, application_.files);
-    registerEditingTools(tools_, *scene_);
+    history_ = registerEditingTools(tools_, *scene_);
     tools_registered_ = true;
   }
 
@@ -130,6 +135,9 @@ void McpHost::stop()
   token_.clear();
   network_address_.clear();
   suspended_ = false;  // a stop is a choice; resume() must not undo it
+  if (history_) {
+    history_->made.clear();  // a file is this server's own only while it runs
+  }
 }
 
 void McpHost::suspend()
@@ -138,7 +146,11 @@ void McpHost::suspend()
     return;
   }
   const Options how = running_;
+  const auto made = history_ ? history_->made : std::map<std::string, std::string>();
   stop();
+  if (history_) {
+    history_->made = made;  // the same server, only paused
+  }
   suspended_options_ = how;
   suspended_ = true;
 }

@@ -16,6 +16,8 @@
 #define RVIZ_MCP_SERVER__EDITING_TOOLS_HPP_
 
 #include <optional>
+#include <map>
+#include <memory>
 #include <string>
 
 #include "rviz_mcp_server/scene.hpp"
@@ -28,7 +30,18 @@ namespace rviz_mcp_server
 /// configuration files. None publishes anything: a tool that is made current
 /// acts only when the person clicks in the 3D view. Saving and loading a file
 /// ask the person first. `scene` must outlive every call.
-void registerEditingTools(ToolRegistry & registry, Scene & scene);
+/// What the editing tools remember, to know when nothing can be lost by saving
+/// or loading. Used on RViz's thread only.
+struct EditHistory
+{
+  /// A tool has changed the configuration since a tool last saved or loaded it.
+  /// Kept here because RViz does not notice what changes just after a load.
+  bool unwritten = false;
+  /// The files these tools made, each with what was last written there.
+  std::map<std::string, std::string> made;
+};
+
+std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene & scene);
 
 /// The property at `path` below `root`, its names joined by '/', or nullptr.
 rviz_common::properties::Property * findProperty(

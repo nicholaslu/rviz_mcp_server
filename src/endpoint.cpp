@@ -383,18 +383,13 @@ ToolResult McpEndpoint::runTool(const Tool & tool, const Json & arguments)
   return std::move(*result);
 }
 
-std::optional<ToolResult> McpEndpoint::confirm(const Tool & tool, const Json & arguments)
+std::optional<ToolResult> McpEndpoint::confirm(Tool & tool, const Json & arguments)
 {
   Confirmer confirmer;
   {
     std::lock_guard<std::mutex> lock(observer_mutex_);
     confirmer = confirmer_;
   }
-  if (!confirmer) {
-    return ToolResult::error(
-      "This RViz has no way to ask the person to confirm, so nothing was done.");
-  }
-
   struct Prepared
   {
     Confirmation question;
@@ -417,6 +412,22 @@ std::optional<ToolResult> McpEndpoint::confirm(const Tool & tool, const Json & a
   }
   if (prepared->refusal) {
     return prepared->refusal;
+  }
+  const std::string otherwise = prepared->question.otherwise.empty() ?
+    std::string() : " " + prepared->question.otherwise;
+  if (!prepared->question.needed) {
+    if (auto still = prepared->question.still) {
+      // One task with the handler, so that nothing comes between the two.
+      tool.handler = [still, handler = tool.handler](const Json & given) {
+          auto refusal = still();
+          return refusal ? *refusal : handler(given);
+        };
+    }
+    return std::nullopt;
+  }
+  if (!confirmer) {
+    return ToolResult::error(
+      "This RViz has no way to ask the person to confirm, so nothing was done." + otherwise);
   }
 
   // One question at a time: a second dialogue over the first is how someone
@@ -480,7 +491,8 @@ std::optional<ToolResult> McpEndpoint::confirm(const Tool & tool, const Json & a
     } else {
       dismiss();
     }
-    return ToolResult::error("The person did not answer in time, so nothing was done.");
+    return ToolResult::error(
+      "The person did not answer in time, so nothing was done." + otherwise);
   }
   if (!*yes) {
     return ToolResult::error("The person at RViz declined, so nothing was done.");
@@ -495,7 +507,7 @@ Json McpEndpoint::callTool(const Json & params, const std::string & client, bool
   Json arguments = params.contains("arguments") ? params["arguments"] : Json::object();
 
   ToolResult result;
-  const auto tool = tools_.find(name);
+  auto tool = tools_.find(name);
   if (!tool) {
     throw std::invalid_argument("Unknown tool: " + name);
   }

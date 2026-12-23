@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "rviz_mcp_server/editing_tools.hpp"
 #include "rviz_mcp_server/endpoint.hpp"
 #include "rviz_mcp_server/http_listener.hpp"
 #include "rviz_mcp_server/scene.hpp"
@@ -128,6 +129,8 @@ private:
   Executor executor_;
   Application application_;
   std::unique_ptr<Scene> scene_;
+  /// What the editing tools remember between calls.
+  std::shared_ptr<EditHistory> history_;
   ToolRegistry tools_;
   bool tools_registered_ = false;
   std::unique_ptr<McpEndpoint> endpoint_;

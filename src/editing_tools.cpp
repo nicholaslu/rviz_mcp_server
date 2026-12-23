@@ -279,7 +279,14 @@ Json viewJson(Scene & scene)
   return result;
 }
 
-ToolResult setView(Scene & scene, const Json & arguments)
+/// Every change a tool makes goes through here.
+void changed(Scene & scene, EditHistory & history)
+{
+  history.unwritten = true;
+  scene.configChanged();
+}
+
+ToolResult setView(Scene & scene, EditHistory & history, const Json & arguments)
 {
   const Json wanted = arguments.value("properties", Json::object());
   if (!wanted.is_object()) {
@@ -300,6 +307,7 @@ ToolResult setView(Scene & scene, const Json & arguments)
     }
     if (*class_id != scene.currentViewClass()) {
       scene.setViewClass(*class_id);
+      changed(scene, history);
     }
   }
   std::vector<std::string> failures;
@@ -311,7 +319,7 @@ ToolResult setView(Scene & scene, const Json & arguments)
     }
   }
   if (!wanted.empty()) {
-    scene.configChanged();
+    changed(scene, history);
   }
   ToolResult result = ToolResult::json(viewJson(scene));
   if (!failures.empty()) {
@@ -342,6 +350,58 @@ std::optional<std::string> readFile(const std::string & path, std::string * text
     return path + " is not an RViz configuration.";
   }
   return std::nullopt;
+}
+
+/// A file's bytes, if it is a file of a size a configuration can be.
+std::optional<std::string> bytesOf(const std::string & path)
+{
+  std::error_code ignored;
+  if (!std::filesystem::is_regular_file(path, ignored) ||
+    std::filesystem::file_size(path, ignored) > kMaxConfigBytes)
+  {
+    return std::nullopt;
+  }
+  std::ifstream stream(path, std::ios::binary);
+  std::stringstream contents;
+  contents << stream.rdbuf();
+  if (!stream) {
+    return std::nullopt;
+  }
+  return contents.str();
+}
+
+std::string keyOf(const std::string & path)
+{
+  return std::filesystem::path(path).lexically_normal().string();
+}
+
+bool nothingAt(const std::string & path)
+{
+  std::error_code ignored;
+  return std::filesystem::symlink_status(path, ignored).type() ==
+         std::filesystem::file_type::not_found;
+}
+
+/// Whether these tools made the file at `path` and it still holds what they put
+/// there.
+bool stillAsMade(const EditHistory & history, const std::string & path)
+{
+  const auto made = history.made.find(keyOf(path));
+  if (made == history.made.end()) {
+    return false;
+  }
+  std::error_code ignored;
+  if (std::filesystem::is_symlink(path, ignored)) {
+    return false;
+  }
+  const auto now = bytesOf(path);
+  return now && *now == made->second;
+}
+
+/// Whether loading could throw changes away. What cannot be told counts as so.
+bool couldLose(Scene & scene, const EditHistory & history)
+{
+  return history.unwritten || scene.unsaved().value_or(true);
 }
 
 /// The path argument of a tool that loads or saves, checked.
@@ -486,8 +546,9 @@ std::optional<std::string> checkConfigPath(const std::string & path, std::string
   return std::nullopt;
 }
 
-void registerEditingTools(ToolRegistry & registry, Scene & scene)
+std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene & scene)
 {
+  auto history = std::make_shared<EditHistory>();
   Scene * s = &scene;
 
   add(
@@ -512,7 +573,7 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
         {"name", Json{{"type", "string"}}}, {"enabled", Json{{"type", "boolean"}}}},
       {"class_id"}),
     false,
-    [s](const Json & arguments) {
+    [s, history](const Json & arguments) {
       const auto wanted = stringArgument(arguments, "class_id");
       if (!wanted) {
         return needs("class_id");
@@ -550,7 +611,7 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
       s->initializeDisplay(display);
       display->setName(QString::fromStdString(name));
       display->setEnabled(enabled.get<bool>());
-      s->configChanged();
+      changed(*s, *history);
       return ToolResult::json(
         Json{{"added", name}, {"class_id", *class_id}, {"display", propertyJson(display, 2)}});
     });
@@ -559,7 +620,7 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
     registry, "remove_display", "Remove a display",
     "Remove a display (a group goes with everything in it). Its settings are lost.",
     objectSchema(Json{{"display", displaySchema()}}, {"display"}), false,
-    [s](const Json & arguments) {
+    [s, history](const Json & arguments) {
       const auto wanted = stringArgument(arguments, "display");
       if (!wanted) {
         return needs("display");
@@ -579,7 +640,7 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
       found.display->setEnabled(false);
       parent->takeDisplay(found.display);
       delete found.display;
-      s->configChanged();
+      changed(*s, *history);
       return ToolResult::json(Json{{"removed", found.path}});
     });
 
@@ -590,7 +651,7 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
       Json{{"display", displaySchema()}, {"enabled", Json{{"type", "boolean"}}}},
       {"display", "enabled"}),
     false,
-    [s](const Json & arguments) {
+    [s, history](const Json & arguments) {
       const auto wanted = stringArgument(arguments, "display");
       if (!wanted) {
         return needs("display");
@@ -604,7 +665,7 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
         return found.failure;
       }
       found.display->setEnabled(enabled->get<bool>());
-      s->configChanged();
+      changed(*s, *history);
       return ToolResult::json(
         Json{{"display", found.path}, {"enabled", found.display->isEnabled()}});
     });
@@ -620,7 +681,7 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
         {"value", Json{{"description", "Of the kind the property holds."}}}},
       {"display", "property", "value"}),
     false,
-    [s](const Json & arguments) {
+    [s, history](const Json & arguments) {
       const auto wanted = stringArgument(arguments, "display");
       const auto property = stringArgument(arguments, "property");
       if (!wanted) {
@@ -646,7 +707,7 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
       }
       ToolResult result = setBelow(target, where, *property, arguments["value"]);
       if (!result.is_error) {
-        s->configChanged();
+        changed(*s, *history);
       }
       return result;
     });
@@ -666,7 +727,7 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
     objectSchema(
       Json{{"class_id", Json{{"type", "string"}}}, {"properties", Json{{"type", "object"}}}}),
     false,
-    [s](const Json & arguments) {return setView(*s, arguments);});
+    [s, history](const Json & arguments) {return setView(*s, *history, arguments);});
 
   add(
     registry, "list_tools", "List tools",
@@ -737,30 +798,52 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
 
   add(
     registry, "save_config", "Save the configuration",
-    "Write RViz's configuration to a .rviz file. The person at RViz is asked first; if they say "
-    "no, the file is left as it was.",
+    "Write RViz's configuration to a .rviz file. A new file, or one this server made that "
+    "nothing else has changed since, is written without asking. Replacing any other file asks "
+    "the person at RViz first; if they say no, it is left as it was.",
     objectSchema(Json{{"path", Json{{"type", "string"}}}}, {"path"}), false,
-    [s](const Json & arguments) {
+    [s, history](const Json & arguments) {
       std::string path;
       if (const auto problem = configPathArgument(arguments, &path)) {
         return *problem;
       }
+      // What is known of the file now decides what is remembered of it: one
+      // that was there and was not ours, or no longer is, does not become ours.
+      const bool ours = nothingAt(path) || stillAsMade(*history, path);
       std::string error;
       if (!s->saveConfig(path, &error)) {
         return ToolResult::error("Could not save " + path + ": " + error);
       }
+      history->unwritten = false;
+      const auto written = ours ? bytesOf(path) : std::nullopt;
+      if (written) {
+        history->made[keyOf(path)] = *written;
+      } else {
+        history->made.erase(keyOf(path));
+      }
       return ToolResult::json(Json{{"saved", path}});
     },
-    [](const Json & arguments, Confirmation & question) -> std::optional<ToolResult> {
+    [history](const Json & arguments, Confirmation & question) -> std::optional<ToolResult> {
       std::string path;
       if (const auto problem = configPathArgument(arguments, &path)) {
         return problem;
       }
-      std::error_code ignored;
-      const bool exists = std::filesystem::exists(path, ignored);
+      if (nothingAt(path) || stillAsMade(*history, path)) {
+        question.needed = false;
+        question.still = [history, path]() -> std::optional<ToolResult> {
+          if (nothingAt(path) || stillAsMade(*history, path)) {
+            return std::nullopt;
+          }
+          return ToolResult::error(
+            path + " appeared or changed just now, so nothing was written. Call save_config "
+            "again, which will ask the person, or choose another path.");
+        };
+        return std::nullopt;
+      }
       question.title = "Save the RViz configuration?";
       question.message = "An AI agent asks to save the current configuration to\n" + path +
-      (exists ? "\nThis replaces the file that is there." : "\nThis creates a new file.");
+      "\nThis replaces the file that is there.";
+      question.otherwise = "A file that does not exist yet can be saved without asking.";
       return std::nullopt;
     });
 
@@ -768,9 +851,10 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
     registry, "load_config", "Load a configuration",
     "Open a .rviz file in RViz, replacing its displays, tools, views and global options - and "
     "on the desktop its panels and window layout as well, except the MCP Server panel. The "
-    "person at RViz is asked first, as anything not saved is lost.",
+    "person at RViz is asked only when RViz has changes that are in no file; save_config to a "
+    "new file first and nothing is lost and nobody is asked.",
     objectSchema(Json{{"path", Json{{"type", "string"}}}}, {"path"}), false,
-    [s](const Json & arguments) {
+    [s, history](const Json & arguments) {
       std::string path;
       if (const auto problem = configPathArgument(arguments, &path)) {
         return *problem;
@@ -779,13 +863,15 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
       if (!s->loadConfig(path, &error)) {
         return ToolResult::error("Could not load " + path + ": " + error);
       }
+      history->unwritten = false;
       Json displays = Json::array();
       for (const auto & entry : collectDisplays(s->root())) {
         displays.push_back(entry.path);
       }
       return ToolResult::json(Json{{"loaded", path}, {"displays", std::move(displays)}});
     },
-    [s](const Json & arguments, Confirmation & question) -> std::optional<ToolResult> {
+    [s, history](
+      const Json & arguments, Confirmation & question) -> std::optional<ToolResult> {
       std::string path;
       if (const auto problem = configPathArgument(arguments, &path)) {
         return problem;
@@ -794,12 +880,28 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
       if (const auto problem = readFile(path, &text)) {
         return ToolResult::error(*problem);
       }
+      if (!couldLose(*s, *history)) {
+        question.needed = false;
+        question.still = [s, history]() -> std::optional<ToolResult> {
+          if (!couldLose(*s, *history)) {
+            return std::nullopt;
+          }
+          return ToolResult::error(
+            "RViz got changes that are not saved just now, so nothing was loaded. Call "
+            "save_config with a new file and then load_config again.");
+        };
+        return std::nullopt;
+      }
       question.title = "Load another RViz configuration?";
       question.message =
-      "An AI agent asks to replace the displays, tools and views with those of\n" +
-      path + "\nChanges that are not saved are lost. " + s->loadNote();
+      "An AI agent asks to replace the displays, tools and views with those of\n" + path +
+      "\nRViz has changes that are not saved, and loading loses them. " + s->loadNote();
+      question.otherwise =
+      "Nothing is lost by saving first: call save_config with a file that does not exist yet, "
+      "then load_config again, and tell the person where their changes are.";
       return std::nullopt;
     });
+  return history;
 }
 
 }  // namespace rviz_mcp_server

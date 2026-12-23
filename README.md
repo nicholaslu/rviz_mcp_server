@@ -58,7 +58,7 @@ The first six read RViz; the rest change what it shows. None publishes anything.
 | `get_view`, `set_view` | The view type, camera settings and saved views; change the type and the settings |
 | `list_tools`, `set_current_tool` | The tools, and which is current. A tool acts only when the person clicks in the view |
 | `read_config` | The configuration as it is, or a `.rviz` file's contents |
-| `save_config`, `load_config` | Write or load a `.rviz` file. **The person at RViz is asked first**; no answer in two minutes, or no, leaves everything as it was |
+| `save_config`, `load_config` | Write or load a `.rviz` file. The person at RViz is asked **when something could be lost**, see below |
 
 Only absolute paths (or `~/...`) ending in `.rviz` are read or written. Loading
 does what File > Open does. On the desktop that is the displays, tools and views,
@@ -66,6 +66,27 @@ the panels, the window and dock layout, and the window's file name; the MCP
 Server panel serving the request is kept, with its port and token, and takes the
 name and place the file gives it, or stays in view if the file has none. In RViz
 Mercury it is the displays, tools and views, as its own Open reads.
+
+So that an agent can work with nobody there, the person is asked only when
+something could be lost:
+
+| Call | Asked? |
+| --- | --- |
+| `load_config`, no changes that are not saved | No |
+| `load_config`, changes that are not saved, or no telling | Yes |
+| `save_config` to a file that does not exist | No |
+| `save_config` over a file that exists | Yes |
+| `save_config` over a file this server made since it was started, unchanged by anything else | No |
+
+"Saved" is RViz's own mark (the `*` of its window; in RViz Mercury, any full save
+counts) together with the server's record of what its tools changed, as RViz does
+not notice changes made just after a load. No answer in two minutes, or no,
+leaves everything as it was, and the reply says what can be done without asking.
+The check is made again as the file is written or loaded.
+
+Note what follows: an agent may save the person's unsaved work into a new file
+and then load another over it without a question. Nothing is lost, but it is in
+the new file, not the one that was open.
 
 `set_current_tool` can make 2D Goal Pose or Publish Point current. That sends
 nothing, but the person's next click in the view then does, and can move a robot.

@@ -14,11 +14,14 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <QColor>  // NOLINT: cpplint cannot handle the include order here
@@ -164,6 +167,7 @@ public:
   void setCurrentTool(size_t index) override {current_tool = index;}
   std::string configText() override {return "Visualization Manager:\n  now: true\n";}
   std::string currentFile() override {return "/tmp/open.rviz";}
+  std::optional<bool> unsaved() override {return unsaved_changes;}
   std::string loadNote() override {return "NOTE";}
   bool loadConfig(const std::string & path, std::string *) override
   {
@@ -172,6 +176,7 @@ public:
   }
   bool saveConfig(const std::string & path, std::string * error) override
   {
+    unsaved_changes = false;
     std::ofstream stream(path);
     stream << configText();
     if (!stream) {
@@ -185,6 +190,9 @@ public:
   std::unique_ptr<properties::Property> orbit;
   std::string view_class;
   std::string loaded;
+  /// The window's own mark. Tools' changes leave it alone here, as RViz's
+  /// window does for a moment after a load.
+  std::optional<bool> unsaved_changes = false;
   size_t current_tool = 0;
   int changes = 0;
   int initialized = 0;
@@ -229,6 +237,38 @@ protected:
     std::ofstream(path) << contents;
     return path;
   }
+
+  /// A call as a client makes it, with a person who is asked `asked` times.
+  Json ask(const std::string & name, const std::string & path)
+  {
+    McpEndpoint::Options options;
+    options.confirmation_timeout = std::chrono::milliseconds(30);
+    McpEndpoint endpoint(options, registry, executor);
+    endpoint.setConfirmer(
+      [this](const Confirmation &, std::function<void(bool)> reply) {
+        ++asked;
+        if (answer) {
+          reply(*answer);
+        }
+        return std::function<void()>([] {});
+      });
+    HttpRequest request;
+    request.method = "POST";
+    request.body = Json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+      {"params", Json{{"name", name}, {"arguments", Json{{"path", path}}}}}}.dump();
+    return Json::parse(endpoint.handle(request).body)["result"];
+  }
+
+  static std::string contents(const std::string & path)
+  {
+    std::ifstream stream(path);
+    return std::string(
+      std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+  }
+
+  int asked = 0;
+  std::optional<bool> answer = false;  // none: nobody is there
+  McpEndpoint::Executor executor;
 
   FakeScene scene;
   ToolRegistry registry;
@@ -383,6 +423,7 @@ TEST_F(EditingToolsTest, ReadsTheCurrentConfigurationOrAFile)
 TEST_F(EditingToolsTest, SavingAndLoadingAskFirst)
 {
   const std::string path = file("a.rviz", "Visualization Manager:\n  stored: 1\n");
+  scene.unsaved_changes = true;
   for (const char * name : {"save_config", "load_config"}) {
     const auto tool = registry.find(name);
     ASSERT_TRUE(tool->confirmation);
@@ -439,4 +480,169 @@ TEST_F(EditingToolsTest, LoadsAndSavesThroughTheScene)
 }
 
 }  // namespace
+TEST_F(EditingToolsTest, LoadingWithNothingUnsavedAsksNobody)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n");
+  EXPECT_FALSE(ask("load_config", path)["isError"]);
+  EXPECT_EQ(path, scene.loaded);
+  EXPECT_EQ(0, asked);
+}
+
+TEST_F(EditingToolsTest, LoadingOverUnsavedChangesAsks)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n");
+  scene.unsaved_changes = true;
+  EXPECT_TRUE(ask("load_config", path)["isError"]);
+  EXPECT_TRUE(scene.loaded.empty());
+  answer = true;
+  EXPECT_FALSE(ask("load_config", path)["isError"]);
+  EXPECT_EQ(path, scene.loaded);
+  EXPECT_EQ(2, asked);
+}
+
+TEST_F(EditingToolsTest, LoadingAsksWhenNothingCanBeToldOfUnsavedChanges)
+{
+  scene.unsaved_changes = std::nullopt;
+  EXPECT_TRUE(ask("load_config", file("a.rviz", "Visualization Manager:\n"))["isError"]);
+  EXPECT_EQ(1, asked);
+}
+
+TEST_F(EditingToolsTest, AChangeByAToolJustAfterALoadIsStillAChange)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n");
+  const std::vector<std::pair<const char *, Json>> changes = {
+    {"set_property", Json{{"display", "Cloud"}, {"property", "Alpha"}, {"value", 0.5}}},
+    {"set_display_enabled", Json{{"display", "Cloud"}, {"enabled", false}}},
+    {"set_view", Json{{"class_id", "test/TopDown"}}},
+    {"set_view", Json{{"properties", Json{{"Distance", 3}}}}},
+    {"add_display", Json{{"class_id", "test/Fake"}}},
+    {"remove_display", Json{{"display", "Cloud"}}},
+  };
+  answer = true;
+  for (const auto & change : changes) {
+    ASSERT_FALSE(ask("load_config", path)["isError"]) << change.first;
+    ASSERT_FALSE(call(change.first, change.second).is_error) << change.first;
+    asked = 0;
+    ASSERT_FALSE(ask("load_config", path)["isError"]) << change.first;
+    EXPECT_EQ(1, asked) << change.first << " " << change.second.dump();
+  }
+}
+
+TEST_F(EditingToolsTest, ChoosingAToolOrBeingRefusedAChangeLeavesNothingToSave)
+{
+  call("set_current_tool", Json{{"tool", "2D Goal Pose"}});
+  EXPECT_TRUE(set("Alpha", "opaque").is_error);
+  EXPECT_FALSE(ask("load_config", file("a.rviz", "Visualization Manager:\n"))["isError"]);
+  EXPECT_EQ(0, asked);
+}
+
+TEST_F(EditingToolsTest, AfterSavingTheNextLoadAsksNobody)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n");
+  EXPECT_FALSE(set("Alpha", 0.5).is_error);
+  EXPECT_FALSE(ask("save_config", directory + "/new.rviz")["isError"]);
+  EXPECT_FALSE(ask("load_config", path)["isError"]);
+  EXPECT_EQ(0, asked);
+}
+
+TEST_F(EditingToolsTest, ANewFileAndOneItMadeAreWrittenWithoutAsking)
+{
+  const std::string path = directory + "/new.rviz";
+  EXPECT_FALSE(ask("save_config", path)["isError"]);
+  EXPECT_FALSE(ask("save_config", path)["isError"]);
+  EXPECT_FALSE(ask("save_config", directory + "/./new.rviz")["isError"]);
+  EXPECT_EQ(0, asked);
+}
+
+TEST_F(EditingToolsTest, AFileThatWasThereIsAskedAboutEveryTime)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n  theirs: 1\n");
+  const std::string before = contents(path);
+  EXPECT_TRUE(ask("save_config", path)["isError"]);
+  EXPECT_EQ(before, contents(path));
+  answer = true;
+  EXPECT_FALSE(ask("save_config", path)["isError"]);
+  EXPECT_NE(before, contents(path));
+  // Agreeing to one overwrite does not make the file the server's own.
+  EXPECT_FALSE(ask("save_config", path)["isError"]);
+  EXPECT_EQ(3, asked);
+}
+
+TEST_F(EditingToolsTest, AFileSomethingElseChangedIsAskedAbout)
+{
+  const std::string path = directory + "/new.rviz";
+  ASSERT_FALSE(ask("save_config", path)["isError"]);
+  std::ofstream(path, std::ios::app) << "edited by hand\n";
+  const std::string edited = contents(path);
+  EXPECT_TRUE(ask("save_config", path)["isError"]);
+  EXPECT_EQ(edited, contents(path));
+  EXPECT_EQ(1, asked);
+  answer = true;
+  EXPECT_FALSE(ask("save_config", path)["isError"]);
+  EXPECT_FALSE(ask("save_config", path)["isError"]);
+  EXPECT_EQ(3, asked);
+}
+
+TEST_F(EditingToolsTest, ALinkWhereAFileItMadeWasIsAskedAbout)
+{
+  const std::string path = directory + "/new.rviz";
+  ASSERT_FALSE(ask("save_config", path)["isError"]);
+  const std::string other = file("other.rviz", contents(path));
+  std::filesystem::remove(path);
+  std::filesystem::create_symlink(other, path);
+  EXPECT_TRUE(ask("save_config", path)["isError"]);
+  EXPECT_EQ(1, asked);
+}
+
+TEST_F(EditingToolsTest, AFileThatAppearsAfterTheCheckIsNotWrittenOver)
+{
+  const std::string path = directory + "/new.rviz";
+  int tasks = 0;
+  // Between the task that decides and the task that writes.
+  executor = [&](std::function<void()> task) {
+      task();
+      if (++tasks == 1) {
+        std::ofstream(path) << "theirs\n";
+      }
+    };
+  const Json result = ask("save_config", path);
+  EXPECT_TRUE(result["isError"]);
+  EXPECT_EQ("theirs\n", contents(path));
+  EXPECT_EQ(0, asked);
+}
+
+TEST_F(EditingToolsTest, ChangesMadeAfterTheCheckAreNotLoadedOver)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n");
+  int tasks = 0;
+  executor = [&](std::function<void()> task) {
+      task();
+      if (++tasks == 1) {
+        scene.unsaved_changes = true;
+      }
+    };
+  EXPECT_TRUE(ask("load_config", path)["isError"]);
+  EXPECT_TRUE(scene.loaded.empty());
+}
+
+TEST_F(EditingToolsTest, NobodyAnsweringChangesNothingAndSaysWhatToDo)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n  theirs: 1\n");
+  const std::string before = contents(path);
+  answer = std::nullopt;
+  const Json saving = ask("save_config", path);
+  EXPECT_TRUE(saving["isError"]);
+  EXPECT_NE(
+    std::string::npos,
+    saving["content"][0]["text"].get<std::string>().find("does not exist yet"));
+  EXPECT_EQ(before, contents(path));
+  scene.unsaved_changes = true;
+  const Json loading = ask("load_config", path);
+  EXPECT_TRUE(loading["isError"]);
+  EXPECT_NE(
+    std::string::npos, loading["content"][0]["text"].get<std::string>().find("save_config"));
+  EXPECT_TRUE(scene.loaded.empty());
+  EXPECT_EQ(2, asked);
+}
+
 }  // namespace rviz_mcp_server
