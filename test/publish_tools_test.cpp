@@ -291,13 +291,13 @@ TEST_F(PublishToolsTest, EveryCallAsks)
   for (const char * tool : {"publish_goal_pose", "publish_pose_estimate", "publish_goal_pose"}) {
     auto result = call(tool, goal());
     waitForQuestion().answer(true);
-    result.get();
+    static_cast<void>(result.get());
   }
   auto point = call("publish_point", Json{{"x", 1}, {"y", 2}, {"z", 3}, {"frame", "map"}});
   Question question = waitForQuestion();
   EXPECT_NE(std::string::npos, question.asked.message.find("z 3.000 m"));
   question.answer(true);
-  point.get();
+  static_cast<void>(point.get());
   EXPECT_EQ(4u, sent());
 }
 
@@ -321,7 +321,7 @@ TEST_F(PublishToolsTest, ANameFromAFileCannotAddLinesToTheQuestion)
   Question question = waitForQuestion();
   EXPECT_NE(std::string::npos, question.asked.message.find("Frame: map?Subscribers: none\n"));
   question.answer(false);
-  result.get();
+  static_cast<void>(result.get());
 }
 
 TEST_F(PublishToolsTest, ANoPublishesNothing)
@@ -453,7 +453,7 @@ TEST_F(PublishToolsTest, AClientThatLeavesTakesItsQuestionWithIt)
   auto result = call("publish_goal_pose", goal(), [&] {return gone.load();});
   Question question = waitForQuestion();
   gone = true;
-  result.get();
+  static_cast<void>(result.get());
   EXPECT_EQ("cancelled", outcome());
   EXPECT_FALSE(marked());
   EXPECT_EQ(1, dismissed_);
