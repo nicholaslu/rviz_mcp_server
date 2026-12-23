@@ -42,10 +42,12 @@ const char * McpHost::instructions()
     "add, remove and configure displays, set the view, choose the current tool, and read, save "
     "and load .rviz files.\n\n"
     "Three tools reach a robot: publish_goal_pose, publish_pose_estimate and publish_point send "
-    "one message as RViz's toolbar tools do. Every single one is put to the person at RViz, and "
-    "nothing is sent unless they allow it; use them only when asked to move or localize the "
-    "robot, and with someone there to answer. Success means the message was published, not that "
-    "anything received or accepted it. Nothing else here publishes anything.\n\n"
+    "one message as RViz's toolbar tools do. Each is put to the person at RViz, and nothing is "
+    "sent unless they allow it; use them only when asked to move or localize the robot, and "
+    "with someone there to answer. set_publish_without_asking removes that question, so that a "
+    "robot moves with nobody checking: turn it on only when the user asks for that. Success "
+    "means the message was published, not that anything received or accepted it. Nothing else "
+    "here publishes anything.\n\n"
     "It does not reach topics, services or parameters otherwise. To find "
     "out why something is not showing, start with list_displays and read the status of the "
     "display in question, then list_tf_frames if it names a transform.\n\n"
@@ -92,7 +94,7 @@ bool McpHost::start(const Options & options, std::string * error)
     scene_ = makeContextScene(context_, application_.files);
     history_ = registerEditingTools(tools_, *scene_);
     publishing_ = makeContextPublishScene(context_);
-    registerPublishTools(tools_, publishing_);
+    registerPublishTools(tools_, publishing_, policy_);
     tools_registered_ = true;
   }
 
@@ -142,6 +144,10 @@ void McpHost::stop()
   token_.clear();
   network_address_.clear();
   suspended_ = false;  // a stop is a choice; resume() must not undo it
+  if (policy_->without_asking) {
+    policy_->without_asking = false;
+    recordSwitch("RViz, as the server stopped", false);
+  }
   if (publishing_) {
     publishing_->hide();  // the mark of a question that was still open
   }
@@ -157,6 +163,8 @@ void McpHost::suspend()
   }
   const Options how = running_;
   const auto made = history_ ? history_->made : std::map<std::string, std::string>();
+  suspended_without_asking_ = policy_->without_asking;
+  policy_->without_asking = false;  // not the person's or an agent's doing: no entry
   stop();
   if (history_) {
     history_->made = made;  // the same server, only paused
@@ -173,7 +181,11 @@ bool McpHost::resume(std::string * error)
     }
     return false;
   }
-  return start(suspended_options_, error);
+  if (!start(suspended_options_, error)) {
+    return false;
+  }
+  policy_->without_asking = suspended_without_asking_;  // the same server
+  return true;
 }
 
 bool McpHost::running() const
@@ -227,6 +239,32 @@ void McpHost::setCallListener(CallListener listener)
 {
   std::lock_guard<std::mutex> lock(mutex_);
   listener_callback_ = std::move(listener);
+}
+
+bool McpHost::publishesWithoutAsking() const
+{
+  return policy_->without_asking;
+}
+
+void McpHost::setPublishWithoutAsking(bool on)
+{
+  if (!running() || policy_->without_asking == on) {
+    return;
+  }
+  policy_->without_asking = on;
+  recordSwitch("the person at RViz", on);
+}
+
+void McpHost::recordSwitch(const std::string & by, bool on)
+{
+  CallRecord change;
+  change.time = std::chrono::system_clock::now();
+  change.client = by;
+  change.method = "tools/call";
+  change.tool = "set_publish_without_asking";
+  change.arguments = on ? "{\"enabled\":true}" : "{\"enabled\":false}";
+  change.outcome = on ? "on" : "off";
+  record(change);
 }
 
 void McpHost::record(const CallRecord & call)

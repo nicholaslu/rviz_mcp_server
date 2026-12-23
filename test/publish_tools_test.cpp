@@ -23,6 +23,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "httplib.h"  // NOLINT(build/include_subdir): the vendored header is not in a subdirectory
@@ -107,8 +108,14 @@ public:
 
   std::string fixedFrame() override {return frame;}
 
+  /// Run once, the next time the target is read.
+  std::function<void()> on_target;
+
   std::optional<PublishTarget> target(PublishKind, std::string * why) override
   {
+    if (on_target) {
+      std::exchange(on_target, nullptr)();
+    }
     if (!tool) {
       *why = "No such tool.";
     }
@@ -140,7 +147,7 @@ class PublishToolsTest : public ::testing::Test
 protected:
   PublishToolsTest()
   {
-    registerPublishTools(registry_, shared_);
+    registerPublishTools(registry_, shared_, policy_);
     start(McpEndpoint::Options{});
   }
 
@@ -227,6 +234,12 @@ protected:
     return count;
   }
 
+  /// As the agent does, with the tool.
+  Json turn(bool on)
+  {
+    return call("set_publish_without_asking", Json{{"enabled", on}}).get();
+  }
+
   bool marked()
   {
     bool shown = false;
@@ -244,6 +257,7 @@ protected:
     return result.get();
   }
 
+  std::shared_ptr<PublishPolicy> policy_ = std::make_shared<PublishPolicy>();
   std::shared_ptr<FakeScene> shared_ = std::make_shared<FakeScene>();
   FakeScene & scene_ = *shared_;
   ToolRegistry registry_;
@@ -584,12 +598,90 @@ TEST_F(PublishToolsTest, TheToolsSayThatTheyReachOutside)
     endpoint_->handle(
       request(Json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}})).body);
   const Json tools = listed["result"]["tools"];
-  ASSERT_EQ(3u, tools.size());
+  ASSERT_EQ(4u, tools.size());
   for (const auto & tool : tools) {
     EXPECT_EQ(false, tool["annotations"]["readOnlyHint"]);
     EXPECT_EQ(true, tool["annotations"]["destructiveHint"]);
     EXPECT_EQ(true, tool["annotations"]["openWorldHint"]);
   }
+}
+
+TEST_F(PublishToolsTest, ItAsksUntilTheSwitchIsTurned)
+{
+  const Json how = call("set_publish_without_asking", Json::object()).get();
+  EXPECT_EQ(false, how["structuredContent"]["publishes_without_asking"]);
+  const Json refused = call("set_publish_without_asking", Json{{"enabled", "yes"}}).get();
+  EXPECT_TRUE(refused["isError"].get<bool>());
+  auto result = call("publish_goal_pose", goal());
+  waitForQuestion().answer(true);
+  EXPECT_EQ(
+    "allowed by the person at RViz", result.get()["structuredContent"]["confirmation"]);
+  EXPECT_EQ("published", outcome());
+}
+
+TEST_F(PublishToolsTest, TurnedOnItSendsOnceWithoutAsking)
+{
+  EXPECT_EQ(true, turn(true)["structuredContent"]["publishes_without_asking"]);
+  EXPECT_EQ("on", outcome());
+  const Json body = call("publish_goal_pose", goal()).get();
+  EXPECT_FALSE(body["isError"].get<bool>()) << text(body);
+  EXPECT_FALSE(wasAsked());
+  EXPECT_FALSE(marked());
+  EXPECT_EQ(1u, sent());
+  EXPECT_EQ(
+    "skipped: publishing without asking was on", body["structuredContent"]["confirmation"]);
+  EXPECT_NE(std::string::npos, text(body).find("skipped"));
+  EXPECT_EQ("published without asking", outcome());
+
+  EXPECT_EQ(false, turn(false)["structuredContent"]["publishes_without_asking"]);
+  auto again = call("publish_goal_pose", goal());
+  waitForQuestion().answer(false);
+  EXPECT_TRUE(again.get()["isError"].get<bool>());
+  EXPECT_EQ(1u, sent());
+}
+
+TEST_F(PublishToolsTest, TurnedOnItStillRefusesWhatCannotBeSent)
+{
+  turn(true);
+  Json wrong = goal();
+  wrong["frame"] = "odom";
+  EXPECT_TRUE(call("publish_goal_pose", wrong).get()["isError"].get<bool>());
+  main_.run_and_wait([&] {scene_.tool.reset();});
+  EXPECT_TRUE(call("publish_goal_pose", goal()).get()["isError"].get<bool>());
+  EXPECT_EQ(0u, sent());
+}
+
+TEST_F(PublishToolsTest, TurningItOnDoesNotAnswerAnOpenQuestion)
+{
+  auto result = call("publish_goal_pose", goal(), nullptr, 1);
+  Question question = waitForQuestion();
+  EXPECT_FALSE(call("set_publish_without_asking", Json{{"enabled", true}}, nullptr, 2)
+    .get()["isError"].get<bool>());
+  EXPECT_EQ(std::future_status::timeout, result.wait_for(200ms));
+  EXPECT_EQ(0u, sent());
+  EXPECT_TRUE(marked());
+  question.answer(false);
+  EXPECT_TRUE(result.get()["isError"].get<bool>());
+  EXPECT_EQ(0u, sent());
+}
+
+TEST_F(PublishToolsTest, TurnedOffBeforeItIsSentNothingIsSent)
+{
+  turn(true);
+  // Between the look that found it on and the sending of the message.
+  scene_.on_target = [this] {main_.post([this] {policy_->without_asking = false;});};
+  const Json body = call("publish_goal_pose", goal()).get();
+  EXPECT_TRUE(body["isError"].get<bool>()) << text(body);
+  EXPECT_EQ(0u, sent());
+}
+
+TEST_F(PublishToolsTest, TurnedOnAListenerThatArrivesDoesNotStopIt)
+{
+  turn(true);
+  main_.run_and_wait([&] {scene_.tool->subscribers = 0;});
+  scene_.on_target = [this] {main_.post([this] {scene_.tool->subscribers = 1;});};
+  EXPECT_FALSE(call("publish_goal_pose", goal()).get()["isError"].get<bool>());
+  EXPECT_EQ(1u, sent());
 }
 
 }  // namespace

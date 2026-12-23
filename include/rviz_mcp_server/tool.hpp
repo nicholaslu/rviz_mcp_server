@@ -72,6 +72,8 @@ struct Confirmation
   /// Draws what is asked about, on the handler's thread as the question is
   /// put, and returns what takes it away again.
   std::function<std::function<void()>()> show;
+  /// Run on what the handler gives back, in the same task, unless it failed.
+  std::function<void(ToolResult &)> note;
   /// What the agent can do instead when nobody answers.
   std::string otherwise;
 };

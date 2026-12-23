@@ -75,13 +75,63 @@ TEST(McpHostTest, ServesOnLoopbackAndReportsItself)
   ASSERT_TRUE(response);
   EXPECT_EQ(200, response->status);
   const Json tools = Json::parse(response->body)["result"]["tools"];
-  ASSERT_EQ(21u, tools.size());
+  ASSERT_EQ(22u, tools.size());
   EXPECT_EQ("list_displays", tools[0]["name"]);
   EXPECT_EQ("capture_view", tools[5]["name"]);
   EXPECT_EQ("list_display_classes", tools[6]["name"]);
   EXPECT_EQ("load_config", tools[17]["name"]);
   EXPECT_EQ("publish_goal_pose", tools[18]["name"]);
   EXPECT_EQ("publish_point", tools[20]["name"]);
+  EXPECT_EQ("set_publish_without_asking", tools[21]["name"]);
+}
+
+TEST(McpHostTest, TheSwitchIsOnlyOnWhileTheServerRunsAndIsLogged)
+{
+  McpHost host(unusedContext(), inlineExecutor());
+  McpHost::Options options;
+  options.port = 0;
+  host.setPublishWithoutAsking(true);  // not running
+  EXPECT_FALSE(host.publishesWithoutAsking());
+  EXPECT_TRUE(host.calls().empty());
+
+  ASSERT_TRUE(host.start(options));
+  EXPECT_FALSE(host.publishesWithoutAsking());
+  host.setPublishWithoutAsking(true);
+  EXPECT_TRUE(host.publishesWithoutAsking());
+  ASSERT_EQ(1u, host.calls().size());
+  EXPECT_EQ("the person at RViz", host.calls()[0].client);
+  EXPECT_EQ("on", host.calls()[0].outcome);
+
+  host.stop();
+  EXPECT_FALSE(host.publishesWithoutAsking());
+  ASSERT_EQ(2u, host.calls().size());
+  EXPECT_EQ("off", host.calls()[0].outcome);
+  ASSERT_TRUE(host.start(options));
+  EXPECT_FALSE(host.publishesWithoutAsking());
+}
+
+TEST(McpHostTest, AnAgentsChangeOfTheSwitchIsLoggedWithItsName)
+{
+  McpHost host(unusedContext(), inlineExecutor());
+  McpHost::Options options;
+  options.port = 0;
+  ASSERT_TRUE(host.start(options));
+  httplib::Client client("127.0.0.1", host.port());
+  const char call[] =
+    R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{)"
+    R"("name":"set_publish_without_asking","arguments":{"enabled":true},"_meta":{)"
+    R"("io.modelcontextprotocol/protocolVersion":"2026-07-28",)"
+    R"("io.modelcontextprotocol/clientInfo":{"name":"Agent","version":"1"}}}})";
+  const httplib::Headers headers = {
+    {"MCP-Protocol-Version", "2026-07-28"}, {"Mcp-Method", "tools/call"},
+    {"Mcp-Name", "set_publish_without_asking"}};
+  const auto response = client.Post("/mcp", headers, call, "application/json");
+  ASSERT_TRUE(response);
+  ASSERT_EQ(200, response->status) << response->body;
+  EXPECT_TRUE(host.publishesWithoutAsking());
+  ASSERT_EQ(1u, host.calls().size());
+  EXPECT_EQ("Agent 1", host.calls()[0].client);
+  EXPECT_EQ("on", host.calls()[0].outcome);
 }
 
 TEST(McpHostTest, LogsWhoConnectedAndTellsTheListener)
@@ -211,6 +261,25 @@ TEST(McpHostTest, SuspendingAndResumingKeepsThePortAndTheToken)
   const auto refused = client.Post("/mcp", kInitialize, "application/json");
   ASSERT_TRUE(refused);
   EXPECT_EQ(401, refused->status);
+}
+
+TEST(McpHostTest, TheSwitchSurvivesASuspensionButNotAStop)
+{
+  McpHost host(unusedContext(), inlineExecutor());
+  McpHost::Options options;
+  options.port = 0;
+  ASSERT_TRUE(host.start(options));
+  host.setPublishWithoutAsking(true);
+  host.suspend();
+  EXPECT_FALSE(host.publishesWithoutAsking());
+  ASSERT_TRUE(host.resume());
+  EXPECT_TRUE(host.publishesWithoutAsking());
+  EXPECT_EQ(1u, host.calls().size());  // nobody changed it
+
+  host.suspend();
+  host.stop();
+  ASSERT_TRUE(host.start(options));
+  EXPECT_FALSE(host.publishesWithoutAsking());
 }
 
 TEST(McpHostTest, ACallLogSurvivesASuspension)

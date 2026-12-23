@@ -18,7 +18,8 @@
 #include <memory>
 #include <string>
 
-#include <QString>  // NOLINT: cpplint cannot handle the include order here
+#include <QPointer>  // NOLINT: cpplint cannot handle the include order here
+#include <QString>  // NOLINT
 
 #include "rviz_common/panel.hpp"
 #include "rviz_mcp_server/mcp_host.hpp"
@@ -66,6 +67,8 @@ private:
   void showCall(const CallRecord & record);
   void showUrl();
   void setStatus(const QString & text, bool is_error = false);
+  /// Make the switch, the warning and the status bar say what the host does.
+  void showSwitch();
 
   std::unique_ptr<McpHost> host_;
 
@@ -76,6 +79,11 @@ private:
   QLineEdit * token_text_ = nullptr;
   QLineEdit * command_ = nullptr;
   QLabel * status_ = nullptr;
+  QCheckBox * unasked_ = nullptr;
+  QLabel * warning_ = nullptr;
+  /// In RViz's status bar while the switch is on, where a closed panel does
+  /// not hide it.
+  QPointer<QLabel> badge_;
   QTableWidget * calls_ = nullptr;
   bool autostart_ = false;
 };

@@ -437,7 +437,8 @@ std::optional<ToolResult> McpEndpoint::confirm(
     std::string() : " " + prepared->question.otherwise;
   // One task with the handler, so that nothing comes between the two.
   tool.handler =
-    [still = prepared->question.still, gone, handler = tool.handler](const Json & given) {
+    [still = prepared->question.still, note = prepared->question.note, gone,
+      handler = tool.handler](const Json & given) {
       if (gone && gone()) {
         ToolResult left = ToolResult::error(
           "The client stopped waiting, so nothing was done.");
@@ -449,7 +450,11 @@ std::optional<ToolResult> McpEndpoint::confirm(
           return *refusal;
         }
       }
-      return handler(given);
+      ToolResult done = handler(given);
+      if (note && !done.is_error) {
+        note(done);
+      }
+      return done;
     };
   if (!prepared->question.needed) {
     return std::nullopt;

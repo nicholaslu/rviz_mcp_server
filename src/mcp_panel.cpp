@@ -29,11 +29,13 @@
 #include <QHeaderView>  // NOLINT
 #include <QLabel>  // NOLINT
 #include <QLineEdit>  // NOLINT
+#include <QMainWindow>  // NOLINT
 #include <QMessageBox>  // NOLINT
 #include <QMetaObject>  // NOLINT
 #include <QPointer>  // NOLINT
 #include <QPushButton>  // NOLINT
 #include <QSpinBox>  // NOLINT
+#include <QStatusBar>  // NOLINT
 #include <QTableWidget>  // NOLINT
 #include <QTimer>  // NOLINT
 #include <QVBoxLayout>  // NOLINT
@@ -44,6 +46,7 @@
 #include "rviz_common/display_context.hpp"
 #include "rviz_common/visualization_frame.hpp"
 #include "rviz_common/visualization_manager.hpp"
+#include "rviz_common/window_manager_interface.hpp"
 
 namespace rviz_mcp_server
 {
@@ -58,6 +61,8 @@ constexpr int kMaxCallRows = 500;
 // the window's lower edge it is put.
 constexpr int kArmDelayMs = 1500;
 constexpr int kArmMargin = 40;
+const char kWarningStyle[] =
+  "background: #c0392b; color: white; font-weight: bold; padding: 4px; border-radius: 4px;";
 
 QLineEdit * readOnlyLine(const QString & placeholder)
 {
@@ -116,6 +121,18 @@ McpPanel::McpPanel(QWidget * parent)
   status_->setWordWrap(true);
   layout->addWidget(status_);
 
+  unasked_ = new QCheckBox("Publish without asking");
+  unasked_->setToolTip(
+    "Goals, pose estimates and points from the AI are sent without asking you. "
+    "The AI can turn this on too. Not saved, and off again when the server stops.");
+  layout->addWidget(unasked_);
+  warning_ = new QLabel(
+    "The AI can send goals, pose estimates and points without asking. "
+    "A robot may move with nobody checking.");
+  warning_->setWordWrap(true);
+  warning_->setStyleSheet(kWarningStyle);
+  layout->addWidget(warning_);
+
   calls_ = new QTableWidget(0, 6);
   calls_->setHorizontalHeaderLabels({"Time", "Client", "Call", "Arguments", "Result", "ms"});
   calls_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -126,6 +143,14 @@ McpPanel::McpPanel(QWidget * parent)
   layout->addWidget(calls_, 1);
 
   connect(toggle_, &QPushButton::toggled, this, &McpPanel::toggleServer);
+  // toggled, not clicked: assistive technology toggles without clicking.
+  connect(
+    unasked_, &QCheckBox::toggled, this, [this](bool on) {
+      if (host_) {
+        host_->setPublishWithoutAsking(on);
+      }
+      showSwitch();
+    });
   updateEnabledControls();
 }
 
@@ -258,6 +283,29 @@ void McpPanel::updateEnabledControls()
   toggle_->setText(running ? "Stop server" : "Start server");
   port_->setEnabled(!running);
   network_->setEnabled(!running);
+  showSwitch();
+}
+
+void McpPanel::showSwitch()
+{
+  const bool on = host_ && host_->publishesWithoutAsking();
+  unasked_->setEnabled(static_cast<bool>(host_));
+  {
+    const QSignalBlocker ours(unasked_);  // showing it is not choosing it
+    unasked_->setChecked(on);
+  }
+  warning_->setVisible(on);
+  if (!on) {
+    delete badge_.data();  // no need of RViz, which may be on its way out
+    return;
+  }
+  auto * manager = getDisplayContext()->getWindowManager();
+  auto * window = manager ? dynamic_cast<QMainWindow *>(manager->getParentWindow()) : nullptr;
+  if (!badge_ && window) {
+    badge_ = new QLabel("MCP: publishing without asking");
+    badge_->setStyleSheet(kWarningStyle);
+    window->statusBar()->addPermanentWidget(badge_);
+  }
 }
 
 bool McpPanel::start()
@@ -302,8 +350,13 @@ bool McpPanel::start()
 void McpPanel::stop()
 {
   if (host_) {
+    const bool unasked = host_->publishesWithoutAsking();
     host_->stop();
+    if (unasked) {
+      showCall(host_->calls().front());  // its listener would be heard too late
+    }
     host_.reset();
+    showSwitch();
   }
   if (url_) {
     url_->clear();
@@ -332,6 +385,7 @@ void McpPanel::showCall(const CallRecord & record)
   if (!host_) {
     return;
   }
+  showSwitch();
   const auto when = std::chrono::duration_cast<std::chrono::milliseconds>(
     record.time.time_since_epoch()).count();
   const QString call = record.tool.empty() ?
