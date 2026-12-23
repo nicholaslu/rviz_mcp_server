@@ -75,9 +75,11 @@ TEST(McpHostTest, ServesOnLoopbackAndReportsItself)
   ASSERT_TRUE(response);
   EXPECT_EQ(200, response->status);
   const Json tools = Json::parse(response->body)["result"]["tools"];
-  ASSERT_EQ(6u, tools.size());
+  ASSERT_EQ(18u, tools.size());
   EXPECT_EQ("list_displays", tools[0]["name"]);
   EXPECT_EQ("capture_view", tools[5]["name"]);
+  EXPECT_EQ("list_display_classes", tools[6]["name"]);
+  EXPECT_EQ("load_config", tools[17]["name"]);
 }
 
 TEST(McpHostTest, LogsWhoConnectedAndTellsTheListener)

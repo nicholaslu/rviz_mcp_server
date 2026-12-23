@@ -1,0 +1,434 @@
+// Copyright 2026 Open Source Robotics Foundation, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <QColor>  // NOLINT: cpplint cannot handle the include order here
+#include <QCoreApplication>  // NOLINT: cpplint cannot handle the include order here
+#include <QGuiApplication>  // NOLINT: cpplint cannot handle the include order here
+
+#include "rviz_common/display.hpp"
+#include "rviz_common/display_group.hpp"
+#include "rviz_common/properties/color_property.hpp"
+#include "rviz_common/properties/enum_property.hpp"
+#include "rviz_common/properties/float_property.hpp"
+#include "rviz_common/properties/int_property.hpp"
+#include "rviz_common/properties/property.hpp"
+#include "rviz_common/properties/string_property.hpp"
+#include "rviz_common/properties/vector_property.hpp"
+#include "rviz_mcp_server/editing_tools.hpp"
+#include "rviz_mcp_server/endpoint.hpp"
+
+namespace rviz_mcp_server
+{
+namespace
+{
+
+namespace properties = rviz_common::properties;
+
+class QtEnvironment : public ::testing::Environment
+{
+public:
+  void SetUp() override
+  {
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    static int argc = 1;
+    static char name[] = "editing_tools_test";
+    static char * argv[] = {name, nullptr};
+    application_ = std::make_unique<QGuiApplication>(argc, argv);
+  }
+
+  void TearDown() override {application_.reset();}
+
+private:
+  std::unique_ptr<QGuiApplication> application_;
+};
+
+const auto * const kEnvironment = ::testing::AddGlobalTestEnvironment(new QtEnvironment);
+
+/// A display with one property of each kind the tools set.
+class FakeDisplay : public rviz_common::Display
+{
+public:
+  FakeDisplay()
+  {
+    // Enabling a display moves its scene node, and there is no renderer here.
+    QObject::disconnect(this, SIGNAL(changed()), this, SLOT(onEnableChanged()));
+    topic = new properties::StringProperty("Topic", "", "", this);
+    depth = new properties::IntProperty("Depth", 5, "", topic);
+    color = new properties::ColorProperty("Color", QColor(1, 2, 3), "", this);
+    alpha = new properties::FloatProperty("Alpha", 1.0f, "", this);
+    alpha->setMin(0.0f);
+    alpha->setMax(1.0f);
+    style = new properties::EnumProperty("Style", "Points", "", this);
+    style->addOption("Points");
+    style->addOption("Boxes");
+    offset = new properties::VectorProperty("Offset", Ogre::Vector3::ZERO, "", this);
+    locked = new properties::StringProperty("Locked", "no", "", this);
+    locked->setReadOnly(true);
+    heading = new properties::Property("Heading", QVariant(), "", this);
+  }
+
+  properties::StringProperty * topic;
+  properties::IntProperty * depth;
+  properties::ColorProperty * color;
+  properties::FloatProperty * alpha;
+  properties::EnumProperty * style;
+  properties::VectorProperty * offset;
+  properties::StringProperty * locked;
+  properties::Property * heading;
+};
+
+/// The root group of a running RViz is enabled; a display under a disabled
+/// group does not count as enabled.
+class FakeRoot : public rviz_common::DisplayGroup
+{
+public:
+  FakeRoot()
+  {
+    QObject::disconnect(this, SIGNAL(changed()), this, SLOT(onEnableChanged()));
+    setValue(true);
+  }
+};
+
+class FakeScene : public Scene
+{
+public:
+  FakeScene()
+  {
+    orbit = makeView("test/Orbit");
+    view_class = "test/Orbit";
+  }
+
+  std::unique_ptr<properties::Property> makeView(const std::string & class_id)
+  {
+    auto view = std::make_unique<properties::Property>(QString::fromStdString(class_id));
+    new properties::FloatProperty("Distance", 10.0f, "", view.get());
+    return view;
+  }
+
+  rviz_common::DisplayGroup * root() override {return &group;}
+  std::vector<DisplayClass> displayClasses() override
+  {
+    return {{"test/Fake", "A fake."}, {"test/Broken", "Fails."}};
+  }
+  rviz_common::Display * makeDisplay(const std::string & class_id, std::string * error) override
+  {
+    if (class_id == "test/Broken") {
+      *error = "the library is missing";
+      return nullptr;
+    }
+    return new FakeDisplay();
+  }
+  void initializeDisplay(rviz_common::Display *) override {++initialized;}
+  void configChanged() override {++changes;}
+  properties::Property * currentView() override {return orbit.get();}
+  std::string currentViewClass() override {return view_class;}
+  std::vector<std::string> viewClasses() override {return {"test/Orbit", "test/TopDown"};}
+  void setViewClass(const std::string & class_id) override
+  {
+    view_class = class_id;
+    orbit = makeView(class_id);
+  }
+  std::vector<std::string> savedViews() override {return {"Home"};}
+  std::vector<ToolEntry> tools() override
+  {
+    return {{"Move Camera", "test/MoveCamera", current_tool == 0},
+      {"2D Goal Pose", "test/SetGoal", current_tool == 1}};
+  }
+  void setCurrentTool(size_t index) override {current_tool = index;}
+  std::string configText() override {return "Visualization Manager:\n  now: true\n";}
+  std::string currentFile() override {return "/tmp/open.rviz";}
+  std::string loadNote() override {return "NOTE";}
+  bool loadConfig(const std::string & path, std::string *) override
+  {
+    loaded = path;
+    return true;
+  }
+  bool saveConfig(const std::string & path, std::string * error) override
+  {
+    std::ofstream stream(path);
+    stream << configText();
+    if (!stream) {
+      *error = "cannot write";
+      return false;
+    }
+    return true;
+  }
+
+  FakeRoot group;
+  std::unique_ptr<properties::Property> orbit;
+  std::string view_class;
+  std::string loaded;
+  size_t current_tool = 0;
+  int changes = 0;
+  int initialized = 0;
+};
+
+class EditingToolsTest : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    registerEditingTools(registry, scene);
+    display = new FakeDisplay();
+    display->setName("Cloud");
+    scene.group.addDisplay(display);
+    char pattern[] = "/tmp/rviz_mcp_test_XXXXXX";
+    directory = mkdtemp(pattern);
+  }
+
+  void TearDown() override {std::filesystem::remove_all(directory);}
+
+  ToolResult call(const std::string & name, const Json & arguments = Json::object())
+  {
+    const auto tool = registry.find(name);
+    EXPECT_TRUE(tool.has_value()) << name;
+    return tool->handler(arguments);
+  }
+
+  static std::string text(const ToolResult & result)
+  {
+    return result.content[0]["text"].get<std::string>();
+  }
+
+  ToolResult set(const std::string & property, const Json & value)
+  {
+    return call(
+      "set_property", Json{{"display", "Cloud"}, {"property", property}, {"value", value}});
+  }
+
+  std::string file(const std::string & name, const std::string & contents) const
+  {
+    const std::string path = directory + "/" + name;
+    std::ofstream(path) << contents;
+    return path;
+  }
+
+  FakeScene scene;
+  ToolRegistry registry;
+  FakeDisplay * display = nullptr;
+  std::string directory;
+};
+
+TEST_F(EditingToolsTest, ListsTheClassesThatCanBeAdded)
+{
+  const auto result = call("list_display_classes");
+  EXPECT_EQ("test/Fake", result.structured["classes"][0]["class_id"]);
+  EXPECT_EQ("A fake.", result.structured["classes"][0]["description"]);
+}
+
+TEST_F(EditingToolsTest, AddsADisplayUnderANameOfItsOwn)
+{
+  EXPECT_EQ("Fake", call("add_display", Json{{"class_id", "Fake"}}).structured["added"]);
+  EXPECT_EQ(
+    "Fake2", call("add_display", Json{{"class_id", "test/Fake"}}).structured["added"]);
+  EXPECT_EQ(3, scene.group.numDisplays());
+  EXPECT_EQ(2, scene.initialized);
+  EXPECT_TRUE(scene.group.getDisplayAt(1)->isEnabled());
+  call("add_display", Json{{"class_id", "Fake"}, {"name", "Off"}, {"enabled", false}});
+  EXPECT_FALSE(scene.group.getDisplayAt(3)->isEnabled());
+}
+
+TEST_F(EditingToolsTest, RefusesAClassThatIsUnknownOrWillNotLoad)
+{
+  EXPECT_TRUE(call("add_display", Json{{"class_id", "test/Nope"}}).is_error);
+  const auto broken = call("add_display", Json{{"class_id", "test/Broken"}});
+  EXPECT_TRUE(broken.is_error);
+  EXPECT_NE(std::string::npos, text(broken).find("the library is missing"));
+  EXPECT_TRUE(call("add_display").is_error);
+  EXPECT_EQ(1, scene.group.numDisplays());
+  EXPECT_EQ(0, scene.changes);
+}
+
+TEST_F(EditingToolsTest, RemovesADisplayAndNamesTheOthersWhenItIsNotThere)
+{
+  const auto missing = call("remove_display", Json{{"display", "Nope"}});
+  EXPECT_TRUE(missing.is_error);
+  EXPECT_NE(std::string::npos, text(missing).find("Cloud"));
+  EXPECT_FALSE(call("remove_display", Json{{"display", "Cloud"}}).is_error);
+  EXPECT_EQ(0, scene.group.numDisplays());
+  QCoreApplication::processEvents();
+}
+
+TEST_F(EditingToolsTest, TurnsADisplayOnAndOff)
+{
+  EXPECT_FALSE(
+    call("set_display_enabled", Json{{"display", "Cloud"}, {"enabled", true}}).is_error);
+  EXPECT_TRUE(display->isEnabled());
+  call("set_display_enabled", Json{{"display", "Cloud"}, {"enabled", false}});
+  EXPECT_FALSE(display->isEnabled());
+  EXPECT_TRUE(
+    call("set_display_enabled", Json{{"display", "Cloud"}, {"enabled", "yes"}}).is_error);
+  EXPECT_TRUE(
+    call("set_display_enabled", Json{{"display", "Nope"}, {"enabled", true}}).is_error);
+}
+
+TEST_F(EditingToolsTest, SetsEachKindOfProperty)
+{
+  EXPECT_FALSE(set("Topic", "/points").is_error);
+  EXPECT_EQ("/points", display->topic->getStdString());
+  EXPECT_FALSE(set("Topic/Depth", 20).is_error);
+  EXPECT_EQ(20, display->depth->getInt());
+  EXPECT_FALSE(set("Color", "10; 20; 30").is_error);
+  EXPECT_EQ(QColor(10, 20, 30), display->color->getColor());
+  EXPECT_FALSE(set("Style", "Boxes").is_error);
+  EXPECT_FALSE(set("Offset", Json{{"x", 1}, {"y", 2}, {"z", 3}}).is_error);
+  EXPECT_EQ(Ogre::Vector3(1, 2, 3), display->offset->getVector());
+  // Out of bounds is held at the bound, and the result says what it now is.
+  const auto clamped = set("Alpha", 4.0);
+  EXPECT_DOUBLE_EQ(1.0, clamped.structured["property"]["value"].get<double>());
+}
+
+TEST_F(EditingToolsTest, RefusesValuesOfTheWrongKind)
+{
+  EXPECT_TRUE(set("Topic", 5).is_error);
+  EXPECT_TRUE(set("Topic/Depth", 1.5).is_error);
+  EXPECT_TRUE(set("Topic/Depth", "20").is_error);
+  EXPECT_TRUE(set("Color", "reddish").is_error);
+  EXPECT_TRUE(set("Color", 3).is_error);
+  EXPECT_TRUE(set("Alpha", "half").is_error);
+  EXPECT_TRUE(set("Style", "Spheres").is_error);
+  EXPECT_TRUE(set("Offset", Json{{"x", 1}}).is_error);
+  EXPECT_TRUE(set("Heading", 1).is_error);
+  EXPECT_EQ(5, display->depth->getInt());
+  EXPECT_EQ(QColor(1, 2, 3), display->color->getColor());
+  EXPECT_EQ(0, scene.changes);
+}
+
+TEST_F(EditingToolsTest, RefusesReadOnlyAndMissingProperties)
+{
+  const auto locked = set("Locked", "yes");
+  EXPECT_TRUE(locked.is_error);
+  EXPECT_NE(std::string::npos, text(locked).find("read-only"));
+  EXPECT_EQ("no", display->locked->getStdString());
+  EXPECT_TRUE(set("Colour", "1; 1; 1").is_error);
+  EXPECT_TRUE(
+    call(
+      "set_property", Json{{"display", "Nope"}, {"property", "Color"}, {"value", ""}}).is_error);
+}
+
+TEST_F(EditingToolsTest, ReadsAndSetsTheView)
+{
+  EXPECT_EQ("test/Orbit", call("get_view").structured["class_id"]);
+  EXPECT_FALSE(
+    call(
+      "set_view",
+      Json{{"class_id", "TopDown"}, {"properties", Json{{"Distance", 4}}}}).is_error);
+  EXPECT_EQ("test/TopDown", scene.view_class);
+  EXPECT_DOUBLE_EQ(4.0, scene.orbit->childAt(0)->getValue().toDouble());
+  EXPECT_TRUE(call("set_view", Json{{"class_id", "Sideways"}}).is_error);
+  EXPECT_TRUE(call("set_view", Json{{"properties", Json{{"Nope", 1}}}}).is_error);
+  EXPECT_TRUE(call("set_view", Json{{"properties", Json{{"Distance", "far"}}}}).is_error);
+  EXPECT_TRUE(call("set_view").is_error);
+}
+
+TEST_F(EditingToolsTest, ListsAndChoosesTools)
+{
+  EXPECT_EQ("Move Camera", call("list_tools").structured["tools"][0]["name"]);
+  EXPECT_FALSE(call("set_current_tool", Json{{"tool", "2D Goal Pose"}}).is_error);
+  EXPECT_EQ(1u, scene.current_tool);
+  EXPECT_FALSE(call("set_current_tool", Json{{"tool", "MoveCamera"}}).is_error);
+  EXPECT_EQ(0u, scene.current_tool);
+  EXPECT_TRUE(call("set_current_tool", Json{{"tool", "Teleport"}}).is_error);
+}
+
+TEST_F(EditingToolsTest, ConfigPathsMustBeAbsoluteRvizFiles)
+{
+  std::string path;
+  EXPECT_FALSE(checkConfigPath("/a/b.rviz", &path).has_value());
+  EXPECT_FALSE(checkConfigPath("~/b.rviz", &path).has_value());
+  EXPECT_EQ(std::string(std::getenv("HOME")) + "/b.rviz", path);
+  EXPECT_TRUE(checkConfigPath("b.rviz", &path).has_value());
+  EXPECT_TRUE(checkConfigPath("/etc/passwd", &path).has_value());
+  EXPECT_TRUE(checkConfigPath("/a/b.rviz/../../etc/hosts", &path).has_value());
+}
+
+TEST_F(EditingToolsTest, ReadsTheCurrentConfigurationOrAFile)
+{
+  EXPECT_NE(std::string::npos, text(call("read_config")).find("now: true"));
+  const std::string path = file("a.rviz", "Visualization Manager:\n  stored: 1\n");
+  EXPECT_NE(std::string::npos, text(call("read_config", Json{{"path", path}})).find("stored"));
+  EXPECT_TRUE(call("read_config", Json{{"path", directory + "/none.rviz"}}).is_error);
+  EXPECT_TRUE(
+    call("read_config", Json{{"path", file("b.rviz", "secret: 1\n")}}).is_error);
+}
+
+TEST_F(EditingToolsTest, SavingAndLoadingAskFirst)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n  stored: 1\n");
+  for (const char * name : {"save_config", "load_config"}) {
+    const auto tool = registry.find(name);
+    ASSERT_TRUE(tool->confirmation);
+    Confirmation question;
+    EXPECT_FALSE(tool->confirmation(Json{{"path", path}}, question).has_value()) << name;
+    EXPECT_NE(std::string::npos, question.message.find(path));
+    EXPECT_TRUE(tool->confirmation(Json{{"path", "rel.rviz"}}, question).has_value());
+  }
+  Confirmation question;
+  registry.find("save_config")->confirmation(Json{{"path", path}}, question);
+  EXPECT_NE(std::string::npos, question.message.find("replaces"));
+  registry.find("load_config")->confirmation(Json{{"path", path}}, question);
+  EXPECT_NE(std::string::npos, question.message.find("NOTE"));
+  EXPECT_TRUE(
+    registry.find("load_config")->confirmation(
+      Json{{"path", directory + "/none.rviz"}}, question).has_value());
+}
+
+TEST_F(EditingToolsTest, TheFileIsUntouchedUnlessTheyAgree)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n  stored: 1\n");
+  auto contents = [&] {
+      std::ifstream stream(path);
+      return std::string(
+        std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    };
+  const std::string before = contents();
+
+  McpEndpoint endpoint(McpEndpoint::Options{}, registry);
+  bool agree = false;
+  endpoint.setConfirmer(
+    [&](const Confirmation &, std::function<void(bool)> answer) {
+      answer(agree);
+      return std::function<void()>([] {});
+    });
+  HttpRequest request;
+  request.method = "POST";
+  request.body = Json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+    {"params", Json{{"name", "save_config"}, {"arguments", Json{{"path", path}}}}}}.dump();
+
+  EXPECT_TRUE(Json::parse(endpoint.handle(request).body)["result"]["isError"]);
+  EXPECT_EQ(before, contents());
+  agree = true;
+  EXPECT_FALSE(Json::parse(endpoint.handle(request).body)["result"]["isError"]);
+  EXPECT_NE(before, contents());
+}
+
+TEST_F(EditingToolsTest, LoadsAndSavesThroughTheScene)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n");
+  EXPECT_FALSE(call("load_config", Json{{"path", path}}).is_error);
+  EXPECT_EQ(path, scene.loaded);
+  EXPECT_TRUE(call("save_config", Json{{"path", directory + "/no/such/x.rviz"}}).is_error);
+}
+
+}  // namespace
+}  // namespace rviz_mcp_server

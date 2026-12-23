@@ -1,0 +1,256 @@
+// Copyright 2026 Open Source Robotics Foundation, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include <exception>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <QString>  // NOLINT: cpplint cannot handle the include order here
+
+#include "rviz_common/config.hpp"
+#include "rviz_common/display.hpp"
+#include "rviz_common/display_context.hpp"
+#include "rviz_common/display_group.hpp"
+#include "rviz_common/factory/pluginlib_factory.hpp"
+#include "rviz_common/tool.hpp"
+#include "rviz_common/tool_manager.hpp"
+#include "rviz_common/view_controller.hpp"
+#include "rviz_common/view_manager.hpp"
+#include "rviz_common/visualization_manager.hpp"
+#include "rviz_common/yaml_config_reader.hpp"
+#include "rviz_common/yaml_config_writer.hpp"
+#include "rviz_mcp_server/scene.hpp"
+
+namespace rviz_mcp_server
+{
+
+namespace
+{
+
+class ContextScene : public Scene
+{
+public:
+  ContextScene(rviz_common::DisplayContext * context, ConfigFiles files)
+  : context_(context), files_(std::move(files)) {}
+
+
+  rviz_common::DisplayGroup * root() override {return context_->getRootDisplayGroup();}
+
+  std::vector<DisplayClass> displayClasses() override
+  {
+    std::vector<DisplayClass> classes;
+    for (const auto & plugin : factory().getDeclaredPlugins()) {
+      classes.push_back(
+        {plugin.id.toStdString(), plugin.description.simplified().toStdString()});
+    }
+    return classes;
+  }
+
+  rviz_common::Display * makeDisplay(const std::string & class_id, std::string * error) override
+  {
+    // A factory, not DisplayGroup::createDisplay(), which stands a failed
+    // display in for one that will not load.
+    const QString id = QString::fromStdString(class_id);
+    QString problem;
+    auto * display = factory().make(id, &problem);
+    if (!display) {
+      if (error) {
+        *error = problem.toStdString();
+      }
+      return nullptr;
+    }
+    // What rviz_common's own factory for displays adds to this one.
+    display->setIcon(factory().getPluginInfo(id).icon);
+    return display;
+  }
+
+  void initializeDisplay(rviz_common::Display * display) override
+  {
+    display->initialize(context_);
+  }
+
+  void configChanged() override
+  {
+    if (auto * manager = this->manager()) {
+      manager->notifyConfigChanged();
+    }
+  }
+
+  rviz_common::properties::Property * currentView() override
+  {
+    return context_->getViewManager()->getCurrent();
+  }
+
+  std::string currentViewClass() override
+  {
+    auto * view = context_->getViewManager()->getCurrent();
+    return view ? view->getClassId().toStdString() : std::string();
+  }
+
+  std::vector<std::string> viewClasses() override
+  {
+    std::vector<std::string> classes;
+    for (const auto & id : context_->getViewManager()->getDeclaredClassIdsFromFactory()) {
+      classes.push_back(id.toStdString());
+    }
+    return classes;
+  }
+
+  void setViewClass(const std::string & class_id) override
+  {
+    context_->getViewManager()->setCurrentViewControllerType(QString::fromStdString(class_id));
+  }
+
+  std::vector<std::string> savedViews() override
+  {
+    std::vector<std::string> names;
+    auto * views = context_->getViewManager();
+    for (int i = 0; i < views->getNumViews(); ++i) {
+      names.push_back(views->getViewAt(i)->getName().toStdString());
+    }
+    return names;
+  }
+
+  std::vector<ToolEntry> tools() override
+  {
+    std::vector<ToolEntry> entries;
+    auto * manager = context_->getToolManager();
+    for (int i = 0; i < manager->numTools(); ++i) {
+      auto * tool = manager->getTool(i);
+      entries.push_back(
+        {tool->getName().toStdString(), tool->getClassId().toStdString(),
+          tool == manager->getCurrentTool()});
+    }
+    return entries;
+  }
+
+  void setCurrentTool(size_t index) override
+  {
+    auto * manager = context_->getToolManager();
+    manager->setCurrentTool(manager->getTool(static_cast<int>(index)));
+  }
+
+  std::string configText() override
+  {
+    rviz_common::Config config;
+    if (auto * manager = this->manager()) {
+      manager->save(config.mapMakeChild("Visualization Manager"));
+    }
+    rviz_common::YamlConfigWriter writer;
+    return writer.writeString(config).toStdString();
+  }
+
+  std::string currentFile() override {return files_.current ? files_.current() : std::string();}
+
+  std::string loadNote() override {return files_.load_note;}
+
+  bool loadConfig(const std::string & path, std::string * error) override
+  {
+    if (files_.load) {
+      return files_.load(path, error);
+    }
+    auto * manager = this->manager();
+    if (!manager) {
+      return fail(error, "there is no visualization manager");
+    }
+    rviz_common::Config config;
+    if (!read(path, config, error)) {
+      return false;
+    }
+    try {
+      // This section alone: the panels and the window stay as they are, and
+      // with them the panel this server runs in.
+      manager->load(config.mapGetChild("Visualization Manager"));
+    } catch (const std::exception & problem) {
+      return fail(error, problem.what());
+    }
+    return true;
+  }
+
+  bool saveConfig(const std::string & path, std::string * error) override
+  {
+    if (files_.save) {
+      return files_.save(path, error);
+    }
+    auto * manager = this->manager();
+    if (!manager) {
+      return fail(error, "there is no visualization manager");
+    }
+    // Keep what else the file holds: only this section is rewritten.
+    rviz_common::Config config;
+    std::error_code ignored;
+    if (std::filesystem::exists(path, ignored) && !read(path, config, error)) {
+      return false;
+    }
+    manager->save(config.mapMakeChild("Visualization Manager"));
+    rviz_common::YamlConfigWriter writer;
+    writer.writeFile(config, QString::fromStdString(path));
+    if (writer.error()) {
+      return fail(error, writer.errorMessage().toStdString());
+    }
+    return true;
+  }
+
+private:
+  /// Its own, rather than the visualization manager's, whose DisplayFactory
+  /// header rviz_common keeps to itself; rviz_bridge does the same. Made when
+  /// first needed, on RViz's thread.
+  rviz_common::PluginlibFactory<rviz_common::Display> & factory()
+  {
+    if (!factory_) {
+      factory_ = std::make_unique<rviz_common::PluginlibFactory<rviz_common::Display>>(
+        "rviz_common", "rviz_common::Display");
+    }
+    return *factory_;
+  }
+
+  rviz_common::VisualizationManager * manager()
+  {
+    return dynamic_cast<rviz_common::VisualizationManager *>(context_);
+  }
+
+  static bool fail(std::string * error, const std::string & why)
+  {
+    if (error) {
+      *error = why;
+    }
+    return false;
+  }
+
+  static bool read(const std::string & path, rviz_common::Config & config, std::string * error)
+  {
+    rviz_common::YamlConfigReader reader;
+    reader.readFile(config, QString::fromStdString(path));
+    if (reader.error()) {
+      return fail(error, reader.errorMessage().toStdString());
+    }
+    return true;
+  }
+
+  rviz_common::DisplayContext * context_;
+  ConfigFiles files_;
+  std::unique_ptr<rviz_common::PluginlibFactory<rviz_common::Display>> factory_;
+};
+
+}  // namespace
+
+std::unique_ptr<Scene> makeContextScene(rviz_common::DisplayContext * context, ConfigFiles files)
+{
+  return std::make_unique<ContextScene>(context, std::move(files));
+}
+
+}  // namespace rviz_mcp_server

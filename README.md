@@ -42,7 +42,7 @@ same code runs wherever the server does.
 
 ## Tools
 
-Phase 1: they read RViz, and the one that writes changes only the picture.
+The first six read RViz; the rest change what it shows. None publishes anything.
 
 | Tool | What it gives |
 |---|---|
@@ -52,6 +52,20 @@ Phase 1: they read RViz, and the one that writes changes only the picture.
 | `set_fixed_frame` | Changes the fixed frame; nothing is published and no robot moves |
 | `list_tf_frames` | The TF frames with their parents, and whether each has a transform to the fixed frame, with the reason when it does not |
 | `capture_view` | A PNG of the 3D view, scaled to at most `max_width` pixels |
+| `list_display_classes` | The kinds of display that can be added |
+| `add_display`, `remove_display`, `set_display_enabled` | As the Displays panel's Add, Remove and checkbox |
+| `set_property` | One setting of a display or of Global Options (`Topic`, `Topic/Reliability Policy`, `Color`, ...), checked against its kind; read-only ones are refused |
+| `get_view`, `set_view` | The view type, camera settings and saved views; change the type and the settings |
+| `list_tools`, `set_current_tool` | The tools, and which is current. A tool acts only when the person clicks in the view |
+| `read_config` | The configuration as it is, or a `.rviz` file's contents |
+| `save_config`, `load_config` | Write or load a `.rviz` file. **The person at RViz is asked first**; no answer in two minutes, or no, leaves everything as it was |
+
+Only absolute paths (or `~/...`) ending in `.rviz` are read or written. Loading
+takes the displays, tools, views and global options; on the desktop the panels
+and window stay as they are and the open file keeps its name.
+
+`set_current_tool` can make 2D Goal Pose or Publish Point current. That sends
+nothing, but the person's next click in the view then does, and can move a robot.
 
 The parent of a frame comes from the TF buffer behind RViz's TF transformer,
 as RViz's own TF display gets it. With another transformer in use there are

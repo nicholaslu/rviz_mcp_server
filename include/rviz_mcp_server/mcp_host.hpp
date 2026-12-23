@@ -24,6 +24,7 @@
 
 #include "rviz_mcp_server/endpoint.hpp"
 #include "rviz_mcp_server/http_listener.hpp"
+#include "rviz_mcp_server/scene.hpp"
 #include "rviz_mcp_server/tool.hpp"
 
 namespace rviz_common
@@ -62,8 +63,18 @@ public:
   /// own thread before it draws.
   using CallListener = std::function<void (const CallRecord &)>;
 
+  /// What the application adds so that the server can change and save things.
+  struct Application
+  {
+    /// How the person is asked before a file is written or loaded. Without it
+    /// those two tools refuse.
+    McpEndpoint::Confirmer confirmer;
+    ConfigFiles files;
+  };
+
   /// `context` must outlive the host.
-  McpHost(rviz_common::DisplayContext * context, Executor executor);
+  McpHost(
+    rviz_common::DisplayContext * context, Executor executor, Application application = {});
   ~McpHost();
 
   McpHost(const McpHost &) = delete;
@@ -115,6 +126,8 @@ private:
 
   rviz_common::DisplayContext * context_;
   Executor executor_;
+  Application application_;
+  std::unique_ptr<Scene> scene_;
   ToolRegistry tools_;
   bool tools_registered_ = false;
   std::unique_ptr<McpEndpoint> endpoint_;

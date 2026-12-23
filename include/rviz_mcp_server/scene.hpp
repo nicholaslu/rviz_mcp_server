@@ -1,0 +1,103 @@
+// Copyright 2026 Open Source Robotics Foundation, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef RVIZ_MCP_SERVER__SCENE_HPP_
+#define RVIZ_MCP_SERVER__SCENE_HPP_
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace rviz_common
+{
+class Display;
+class DisplayContext;
+class DisplayGroup;
+namespace properties
+{
+class Property;
+}  // namespace properties
+}  // namespace rviz_common
+
+namespace rviz_mcp_server
+{
+
+struct DisplayClass
+{
+  std::string class_id;
+  std::string description;
+};
+
+struct ToolEntry
+{
+  std::string name;
+  std::string class_id;
+  bool current = false;
+};
+
+/// What an application does its own way with its .rviz files: it knows which
+/// file is open, and what else one holds. Anything left empty is done with the
+/// visualization manager alone.
+struct ConfigFiles
+{
+  /// The file being worked on, or empty if there is none to name.
+  std::function<std::string()> current;
+  std::function<bool(const std::string & path, std::string * error)> load;
+  std::function<bool(const std::string & path, std::string * error)> save;
+  /// What the person is told loading will mean for the file they have open.
+  std::string load_note;
+};
+
+/// The parts of RViz the editing tools change. An interface so that the tools
+/// are tested without a renderer; every call is made on RViz's thread.
+class Scene
+{
+public:
+  virtual ~Scene() = default;
+
+  virtual rviz_common::DisplayGroup * root() = 0;
+
+  virtual std::vector<DisplayClass> displayClasses() = 0;
+  /// A display of this class, in no group yet, or nullptr with the reason.
+  virtual rviz_common::Display * makeDisplay(const std::string & class_id, std::string * error) = 0;
+  /// Called once the display is in its group.
+  virtual void initializeDisplay(rviz_common::Display * display) = 0;
+  /// Say the configuration has changed, where a change does not say so itself.
+  virtual void configChanged() = 0;
+
+  virtual rviz_common::properties::Property * currentView() = 0;
+  virtual std::string currentViewClass() = 0;
+  virtual std::vector<std::string> viewClasses() = 0;
+  virtual void setViewClass(const std::string & class_id) = 0;
+  virtual std::vector<std::string> savedViews() = 0;
+
+  virtual std::vector<ToolEntry> tools() = 0;
+  virtual void setCurrentTool(size_t index) = 0;
+
+  /// The configuration as RViz has it now, in the .rviz file format.
+  virtual std::string configText() = 0;
+  virtual std::string currentFile() = 0;
+  virtual std::string loadNote() = 0;
+  virtual bool loadConfig(const std::string & path, std::string * error) = 0;
+  virtual bool saveConfig(const std::string & path, std::string * error) = 0;
+};
+
+/// The Scene of a running RViz. `context` must outlive it.
+std::unique_ptr<Scene> makeContextScene(
+  rviz_common::DisplayContext * context, ConfigFiles files = {});
+
+}  // namespace rviz_mcp_server
+
+#endif  // RVIZ_MCP_SERVER__SCENE_HPP_

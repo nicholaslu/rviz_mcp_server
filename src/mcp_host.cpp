@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "rviz_mcp_server/network_address.hpp"
+#include "rviz_mcp_server/editing_tools.hpp"
 #include "rviz_mcp_server/rviz_tools.hpp"
 #include "rviz_mcp_server/token.hpp"
 
@@ -37,9 +38,12 @@ const char * McpHost::instructions()
 {
   return
     "This server reports RViz's own state: what its displays show and why they may not, the "
-    "global options, the TF tree, and the 3D view itself. It does not reach topics, services or "
-    "parameters. To find out why something is not showing, start with list_displays and read the "
-    "status of the display in question, then list_tf_frames if it names a transform.\n\n"
+    "global options, the TF tree, and the 3D view itself. It can also change what RViz shows: "
+    "add, remove and configure displays, set the view, choose the current tool, and read, save "
+    "and load .rviz files (saving and loading ask the person at RViz first). It publishes "
+    "nothing and cannot move a robot. It does not reach topics, services or parameters. To find "
+    "out why something is not showing, start with list_displays and read the status of the "
+    "display in question, then list_tf_frames if it names a transform.\n\n"
     "One thing it cannot tell you. A display that is enabled and subscribed, with status ok, "
     "but showing 0 messages, may have no data arriving, or may be receiving data that RViz drops "
     "because the message's frame has no transform to the fixed frame. RViz does not say which, "
@@ -48,8 +52,9 @@ const char * McpHost::instructions()
     "with list_tf_frames. Do not conclude that nothing is publishing from this server alone.";
 }
 
-McpHost::McpHost(rviz_common::DisplayContext * context, Executor executor)
-: context_(context), executor_(std::move(executor))
+McpHost::McpHost(
+  rviz_common::DisplayContext * context, Executor executor, Application application)
+: context_(context), executor_(std::move(executor)), application_(std::move(application))
 {
 }
 
@@ -74,6 +79,8 @@ bool McpHost::start(const Options & options, std::string * error)
   }
   if (!tools_registered_) {
     registerRvizTools(tools_, context_);
+    scene_ = makeContextScene(context_, application_.files);
+    registerEditingTools(tools_, *scene_);
     tools_registered_ = true;
   }
 
@@ -88,6 +95,7 @@ bool McpHost::start(const Options & options, std::string * error)
   network_address_ = network_ ? localNetworkAddress() : std::string();
 
   endpoint_ = std::make_unique<McpEndpoint>(std::move(endpoint_options), tools_, executor_);
+  endpoint_->setConfirmer(application_.confirmer);
   endpoint_->setCallObserver([this](const CallRecord & call) {record(call);});
 
   HttpListener::Options listen;

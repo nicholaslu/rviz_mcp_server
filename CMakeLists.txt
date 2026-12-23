@@ -82,6 +82,8 @@ if(RVIZ_MCP_WITH_RVIZ)
   # Qt's meta-object compiler is for the panel alone; nothing else declares a
   # signal or a slot.
   add_library(rviz_mcp_tools ${rviz_mcp_core_library_type}
+    src/context_scene.cpp
+    src/editing_tools.cpp
     src/mcp_host.cpp
     src/rviz_tools.cpp
     src/view_capture.cpp
@@ -223,6 +225,11 @@ if(BUILD_TESTING)
   endif()
 
   if(RVIZ_MCP_WITH_RVIZ)
+    ament_add_gtest(editing_tools_test test/editing_tools_test.cpp)
+    if(TARGET editing_tools_test)
+      target_link_libraries(editing_tools_test rviz_mcp_tools)
+    endif()
+
     ament_add_gtest(mcp_host_test test/mcp_host_test.cpp)
     if(TARGET mcp_host_test)
       target_link_libraries(mcp_host_test rviz_mcp_tools)
