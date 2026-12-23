@@ -61,8 +61,9 @@ The first six read RViz; the rest change what it shows. None publishes anything.
 | `save_config`, `load_config` | Write or load a `.rviz` file. **The person at RViz is asked first**; no answer in two minutes, or no, leaves everything as it was |
 
 Only absolute paths (or `~/...`) ending in `.rviz` are read or written. Loading
-takes the displays, tools, views and global options; on the desktop the panels
-and window stay as they are and the open file keeps its name.
+takes the displays, tools, views and global options. On the desktop the panels
+and window stay as they are, and the window takes the loaded file's name, so a
+later Save writes into it - with the panels and layout as they are then.
 
 `set_current_tool` can make 2D Goal Pose or Publish Point current. That sends
 nothing, but the person's next click in the view then does, and can move a robot.

@@ -20,9 +20,11 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -31,6 +33,10 @@
 
 #include <QString>  // NOLINT: cpplint cannot handle the include order here
 #include <QStringList>  // NOLINT
+#ifndef RVIZ_NO_QT_WIDGETS
+#include <QComboBox>  // NOLINT: cpplint cannot handle the include order here
+#include <QStyleOptionViewItem>  // NOLINT
+#endif
 
 #include "rviz_common/display.hpp"
 #include "rviz_common/display_group.hpp"
@@ -60,6 +66,38 @@ namespace
 
 constexpr size_t kMaxConfigBytes = 1024 * 1024;
 const char kGlobalOptions[] = "Global Options";
+
+template<typename T, typename = void>
+struct ListsOptions : std::false_type {};
+
+template<typename T>
+struct ListsOptions<T, std::void_t<
+    decltype(std::declval<T &>().refreshOptions()),
+    decltype(std::declval<T &>().getOptions())>>: std::true_type {};
+
+/// What an enum property offers, filled first where it fills only when asked.
+/// A newer rviz_common says so outright; with the released one the list is
+/// only in the drop-down it builds for editing, so one is built and read.
+template<typename Enum>
+QStringList optionsOf(Enum * enumeration)
+{
+  if constexpr (ListsOptions<Enum>::value) {
+    enumeration->refreshOptions();
+    return enumeration->getOptions();
+  } else {
+    QStringList options;
+#ifndef RVIZ_NO_QT_WIDGETS
+    const QStyleOptionViewItem style;
+    std::unique_ptr<QWidget> editor(enumeration->createEditor(nullptr, style));
+    if (auto * combo = qobject_cast<QComboBox *>(editor.get())) {
+      for (int i = 0; i < combo->count(); ++i) {
+        options.append(combo->itemText(i));
+      }
+    }
+#endif
+    return options;
+  }
+}
 
 std::string lower(std::string text)
 {
@@ -384,8 +422,7 @@ std::optional<std::string> setPropertyValue(Property * property, const Json & va
       return "it takes a string, one of its options.";
     }
     const QString option = QString::fromStdString(value.get<std::string>());
-    enumeration->refreshOptions();  // some fill their list only when asked
-    const QStringList options = enumeration->getOptions();
+    const QStringList options = optionsOf(enumeration);
     if (!options.isEmpty() && !options.contains(option)) {
       return "'" + value.get<std::string>() + "' is not one of: " +
              options.join(", ").toStdString() + ".";

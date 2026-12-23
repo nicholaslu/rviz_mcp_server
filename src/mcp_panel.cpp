@@ -23,6 +23,7 @@
 #include <QCheckBox>  // NOLINT
 #include <QClipboard>  // NOLINT
 #include <QDateTime>  // NOLINT
+#include <QFileInfo>  // NOLINT
 #include <QFormLayout>  // NOLINT
 #include <QHBoxLayout>  // NOLINT
 #include <QHeaderView>  // NOLINT
@@ -34,12 +35,15 @@
 #include <QPushButton>  // NOLINT
 #include <QSpinBox>  // NOLINT
 #include <QTableWidget>  // NOLINT
+#include <QTimer>  // NOLINT
 #include <QVBoxLayout>  // NOLINT
 
 #include "pluginlib/class_list_macros.hpp"
 #include "rviz_common/config.hpp"
 #include "rviz_common/display_context.hpp"
 #include "rviz_common/visualization_frame.hpp"
+#include "rviz_common/visualization_manager.hpp"
+#include "rviz_common/yaml_config_reader.hpp"
 
 namespace rviz_mcp_server
 {
@@ -73,6 +77,55 @@ QWidget * withCopyButton(QLineEdit * line)
   layout->addWidget(copy);
   return row;
 }
+
+/// The parts of RViz's window that know which file is open, which it keeps to
+/// its subclasses. Reached through pointers to members, so that RViz itself
+/// needs no change and this works with any rviz_common that has them; one that
+/// renames them fails to compile here. Never constructed.
+struct FrameFile : rviz_common::VisualizationFrame
+{
+  static std::string current(const rviz_common::VisualizationFrame & frame)
+  {
+    return frame.*(&FrameFile::display_config_file_);
+  }
+
+  /// Open `path` as the window's File > Open does - its name, the recent files,
+  /// and not counted as a change - but for the displays, tools and views alone:
+  /// the menu also rebuilds the panels, and this one is serving the request.
+  static bool load(
+    rviz_common::VisualizationFrame & frame, rviz_common::VisualizationManager & manager,
+    const std::string & path, std::string * error)
+  {
+    rviz_common::Config config;
+    rviz_common::YamlConfigReader reader;
+    reader.readFile(config, QString::fromStdString(path));
+    if (reader.error()) {
+      *error = reader.errorMessage().toStdString();
+      return false;
+    }
+    // While this is set, what the displays report as they settle does not mark
+    // the window modified; the window's own timer clears it.
+    frame.*(&FrameFile::loading_) = true;
+    bool loaded = true;
+    try {
+      manager.load(config.mapGetChild("Visualization Manager"));
+    } catch (const std::exception & problem) {
+      *error = problem.what();
+      loaded = false;
+    }
+    if (loaded) {
+      // Cleared before the name is set, as File > Open does: the title is made
+      // with whatever the flag says at that moment.
+      frame.setWindowModified(false);
+      (frame.*(&FrameFile::markRecentConfig))(path);
+      (frame.*(&FrameFile::setDisplayConfigFile))(path);
+      frame.*(&FrameFile::last_config_dir_) =
+        QFileInfo(QString::fromStdString(path)).absolutePath().toStdString();
+    }
+    (frame.*(&FrameFile::post_load_timer_))->start(1000);
+    return loaded;
+  }
+};
 
 }  // namespace
 
@@ -158,8 +211,10 @@ McpHost::Application McpPanel::application()
 
   auto * frame = dynamic_cast<rviz_common::VisualizationFrame *>(
     getDisplayContext()->getWindowManager());
-  if (frame) {
-    application.files.current = [this] {return config_file_;};
+  auto * manager =
+    dynamic_cast<rviz_common::VisualizationManager *>(getDisplayContext());
+  if (frame && manager) {
+    application.files.current = [frame] {return FrameFile::current(*frame);};
     // The whole window's configuration, panels and geometry too, as Save does.
     application.files.save = [frame](const std::string & path, std::string * error) {
         if (frame->saveDisplayConfig(QString::fromStdString(path))) {
@@ -168,24 +223,18 @@ McpHost::Application McpPanel::application()
         *error = frame->getErrorMessage().toStdString();
         return false;
       };
+    application.files.load = [frame, manager](const std::string & path, std::string * error) {
+        return FrameFile::load(*frame, *manager, path, error);
+      };
+    application.files.load_note =
+      "The window takes that file's name, so saving in RViz afterwards writes into it, with "
+      "the panels and window layout as they are now; the ones in the file are not applied.";
   }
-  // Loading takes the displays, tools and views alone, so that the panels, this
-  // one among them, stay; the window goes on naming the file it had open.
-  application.files.load_note =
-    "The panels and the window stay as they are, and the file that is open keeps its name: "
-    "saving in RViz afterwards writes the loaded displays into it.";
   return application;
 }
 
 void McpPanel::onInitialize()
 {
-  if (auto * frame = dynamic_cast<rviz_common::VisualizationFrame *>(
-      getDisplayContext()->getWindowManager()))
-  {
-    connect(
-      frame, &rviz_common::VisualizationFrame::displayConfigFileChanged, this,
-      [this](const QString & path) {config_file_ = path.toStdString();});
-  }
   if (autostart_) {
     toggle_->setChecked(true);
   }

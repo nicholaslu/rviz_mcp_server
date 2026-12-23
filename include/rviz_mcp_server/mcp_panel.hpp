@@ -68,8 +68,6 @@ private:
   void setStatus(const QString & text, bool is_error = false);
 
   std::unique_ptr<McpHost> host_;
-  /// The configuration file RViz's window has open, as far as it has said.
-  std::string config_file_;
 
   QPushButton * toggle_ = nullptr;
   QSpinBox * port_ = nullptr;

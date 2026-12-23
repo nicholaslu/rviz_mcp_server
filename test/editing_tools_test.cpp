@@ -23,7 +23,13 @@
 
 #include <QColor>  // NOLINT: cpplint cannot handle the include order here
 #include <QCoreApplication>  // NOLINT: cpplint cannot handle the include order here
+#ifdef RVIZ_NO_QT_WIDGETS
 #include <QGuiApplication>  // NOLINT: cpplint cannot handle the include order here
+using TestApplication = QGuiApplication;
+#else
+#include <QApplication>  // NOLINT: cpplint cannot handle the include order here
+using TestApplication = QApplication;
+#endif
 #include <QPointer>  // NOLINT: cpplint cannot handle the include order here
 
 #include "rviz_common/display.hpp"
@@ -54,13 +60,13 @@ public:
     static int argc = 1;
     static char name[] = "editing_tools_test";
     static char * argv[] = {name, nullptr};
-    application_ = std::make_unique<QGuiApplication>(argc, argv);
+    application_ = std::make_unique<TestApplication>(argc, argv);
   }
 
   void TearDown() override {application_.reset();}
 
 private:
-  std::unique_ptr<QGuiApplication> application_;
+  std::unique_ptr<TestApplication> application_;
 };
 
 const auto * const kEnvironment = ::testing::AddGlobalTestEnvironment(new QtEnvironment);
