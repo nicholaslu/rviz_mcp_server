@@ -535,10 +535,13 @@ void registerEditingTools(ToolRegistry & registry, Scene & scene)
       if (!parent) {
         return ToolResult::error("'" + found.path + "' cannot be removed.");
       }
+      // Off first, which stops it subscribing and hides what it draws, then gone
+      // at once, as loading a configuration does. Not deleteLater(), which the
+      // Displays panel uses: an application that runs no Qt event loop of its
+      // own, as RViz Mercury, never gets to it, and the display stays drawn.
+      found.display->setEnabled(false);
       parent->takeDisplay(found.display);
-      // As the Displays panel does: a display may have signals on their way to it.
-      found.display->disconnect();
-      found.display->deleteLater();
+      delete found.display;
       s->configChanged();
       return ToolResult::json(Json{{"removed", found.path}});
     });

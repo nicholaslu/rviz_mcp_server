@@ -24,6 +24,7 @@
 #include <QColor>  // NOLINT: cpplint cannot handle the include order here
 #include <QCoreApplication>  // NOLINT: cpplint cannot handle the include order here
 #include <QGuiApplication>  // NOLINT: cpplint cannot handle the include order here
+#include <QPointer>  // NOLINT: cpplint cannot handle the include order here
 
 #include "rviz_common/display.hpp"
 #include "rviz_common/display_group.hpp"
@@ -264,9 +265,10 @@ TEST_F(EditingToolsTest, RemovesADisplayAndNamesTheOthersWhenItIsNotThere)
   const auto missing = call("remove_display", Json{{"display", "Nope"}});
   EXPECT_TRUE(missing.is_error);
   EXPECT_NE(std::string::npos, text(missing).find("Cloud"));
+  QPointer<rviz_common::Display> watched(display);
   EXPECT_FALSE(call("remove_display", Json{{"display", "Cloud"}}).is_error);
   EXPECT_EQ(0, scene.group.numDisplays());
-  QCoreApplication::processEvents();
+  EXPECT_TRUE(watched.isNull());  // destroyed now, without an event loop to do it
 }
 
 TEST_F(EditingToolsTest, TurnsADisplayOnAndOff)
