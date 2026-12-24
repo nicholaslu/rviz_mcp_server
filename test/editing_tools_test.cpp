@@ -536,7 +536,9 @@ TEST_F(EditingToolsTest, OffersWhatShowsATopicThroughATransport)
   scene.more_topics = {
     {"/cam/image", {image}}, {"/cam/image/compressed", {compressed}},
     {"/points", {cloud}}, {"/points/zstd", {"point_cloud_interfaces/msg/CompressedPointCloud2"}},
-    {"/bag/image/compressed", {compressed}}};
+    {"/bag/image/compressed", {compressed}},
+    {"/bag/points/zstd", {"point_cloud_interfaces/msg/CompressedPointCloud2"}},
+    {"/notes/compressed", {"std_msgs/msg/String"}}};
 
   // By topic alone: Image as well as Camera, which names the type; not
   // DepthCloud, which takes no transport's topic.
@@ -548,10 +550,18 @@ TEST_F(EditingToolsTest, OffersWhatShowsATopicThroughATransport)
   const auto points = call("add_display", Json{{"topic", "/points/zstd"}});
   ASSERT_FALSE(points.is_error) << text(points);
   EXPECT_EQ("rviz_default_plugins/PointCloud2", points.structured["class_id"]);
-  // With nothing published raw, only the class that names the type.
-  EXPECT_EQ(
-    "rviz_default_plugins/Camera",
-    call("add_display", Json{{"topic", "/bag/image/compressed"}}).structured["class_id"]);
+  // With nothing published raw, as out of a bag, the message type says that it
+  // is a transport's; a name alone does not.
+  const auto bag = call("add_display", Json{{"topic", "/bag/image/compressed"}});
+  EXPECT_TRUE(bag.is_error);
+  EXPECT_NE(std::string::npos, text(bag).find("rviz_default_plugins/Image"));
+  EXPECT_NE(std::string::npos, text(bag).find("rviz_default_plugins/Camera"));
+  const auto cloud_only = call("add_display", Json{{"topic", "/bag/points/zstd"}});
+  ASSERT_FALSE(cloud_only.is_error) << text(cloud_only);
+  EXPECT_EQ("rviz_default_plugins/PointCloud2", cloud_only.structured["class_id"]);
+  const auto notes = call("add_display", Json{{"topic", "/notes/compressed"}});
+  EXPECT_TRUE(notes.is_error);
+  EXPECT_EQ(std::string::npos, text(notes).find("rviz_default_plugins/Image"));
 
   // Said, a class that takes the transport needs no note, published raw or not.
   for (const char * topic : {"/cam/image/compressed", "/bag/image/compressed"}) {

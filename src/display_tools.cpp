@@ -182,23 +182,34 @@ bool shows(const DisplayClass & display_class, const std::vector<std::string> & 
     });
 }
 
-/// The message type a class takes through a transport, and the topic it is then
-/// taken from: Image and Camera read /camera/image/compressed as /camera/image,
-/// compressed, and PointCloud2 likewise. Empty if the class does not, or the
-/// topic is not a transport's.
-std::string takenThroughTransport(
-  const std::string & class_id, const std::string & topic, std::string * base)
+/// How a class takes a topic through a transport: Image and Camera read
+/// /camera/image/compressed as /camera/image, compressed, and PointCloud2
+/// likewise.
+struct Transport
+{
+  std::string from;  // the topic it is taken from
+  std::string from_type;  // what that one carries
+  std::vector<std::string> messages;  // what the transports' own topics carry
+};
+
+/// Nothing if the class takes none, or the topic is not a transport's.
+std::optional<Transport> transportFor(const std::string & class_id, const std::string & topic)
 {
   // The displays' own reading of a topic's name.
+  Transport transport;
   if (class_id == "rviz_default_plugins/Image" || class_id == "rviz_default_plugins/Camera") {
-    *base = rviz_default_plugins::displays::getBaseTopicFromTopic(topic);
-    return *base == topic ? "" : "sensor_msgs/msg/Image";
+    transport = {rviz_default_plugins::displays::getBaseTopicFromTopic(topic),
+      "sensor_msgs/msg/Image",
+      {"sensor_msgs/msg/CompressedImage", "theora_image_transport/msg/Packet",
+        "ffmpeg_image_transport_msgs/msg/FFMPEGPacket"}};
+  } else if (class_id == "rviz_default_plugins/PointCloud2") {
+    transport = {rviz_default_plugins::displays::getPointCloud2BaseTopicFromTopic(topic),
+      "sensor_msgs/msg/PointCloud2", {"point_cloud_interfaces/msg/CompressedPointCloud2"}};
   }
-  if (class_id == "rviz_default_plugins/PointCloud2") {
-    *base = rviz_default_plugins::displays::getPointCloud2BaseTopicFromTopic(topic);
-    return *base == topic ? "" : "sensor_msgs/msg/PointCloud2";
+  if (transport.from.empty() || transport.from == topic) {
+    return std::nullopt;
   }
-  return "";
+  return transport;
 }
 
 /// The class a new display is to be of, and what goes with its topic.
@@ -238,19 +249,28 @@ Choice chooseClass(Scene & scene, const std::string & class_id, const std::strin
     found == topics.end() ? std::vector<std::string>() : found->second;
   // As Add Display's "By topic" tab, which files a transport's topic under the
   // one it comes from: a class that shows that one can be asked for this one.
+  // Where only the transport's is published, as out of a bag, what it carries
+  // says whether it is one.
+  const auto carries = [](const std::vector<std::string> & held, const std::string & type) {
+      return std::find(held.begin(), held.end(), type) != held.end();
+    };
   std::vector<std::string> candidates;
-  bool through_transport = false;  // the class said takes the topic that way
   for (const auto & item : classes) {
-    std::string base;
-    const std::string taken = takenThroughTransport(item.class_id, topic, &base);
-    const bool said = item.class_id == choice.class_id;
-    through_transport = through_transport || (said && !taken.empty());
-    const auto from = topics.find(base);
-    const bool shown_from_base = !taken.empty() && from != topics.end() &&
-      std::find(from->second.begin(), from->second.end(), taken) != from->second.end();
-    if (shows(item, types) || (!types.empty() && shown_from_base)) {
+    bool taken = false;
+    if (const auto transport = transportFor(item.class_id, topic)) {
+      const auto from = topics.find(transport->from);
+      if (from != topics.end()) {
+        taken = !types.empty() && carries(from->second, transport->from_type);
+      } else {
+        taken = std::any_of(
+          types.begin(), types.end(), [&](const std::string & type) {
+            return carries(transport->messages, type);
+          });
+      }
+    }
+    if (shows(item, types) || taken) {
       candidates.push_back(item.class_id);
-      choice.reads_type = choice.reads_type || said;
+      choice.reads_type = choice.reads_type || item.class_id == choice.class_id;
     }
   }
   choice.type = types.empty() ? std::string() : types.front();
@@ -287,7 +307,7 @@ Choice chooseClass(Scene & scene, const std::string & class_id, const std::strin
 
   if (types.empty()) {
     choice.note = "There is no topic '" + topic + "' yet; the display waits for it.";
-  } else if (!choice.reads_type && !through_transport && !candidates.empty()) {
+  } else if (!choice.reads_type && !candidates.empty()) {
     // Said, not refused: any topic can be typed into the panel too, and the
     // display's status tells whether it can show it.
     // Its status says nothing of this: it stays ok, with no message counted.
