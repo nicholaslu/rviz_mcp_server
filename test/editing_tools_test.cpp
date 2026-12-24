@@ -1426,6 +1426,8 @@ TEST_F(EditingToolsTest, OnlyShowsAndClosesPanelsThatAreAFixedSet)
   EXPECT_FALSE(scene.panel_list[0].visible);
   EXPECT_EQ(2u, scene.panel_list.size());
   EXPECT_TRUE(edit("hide", "MCP Server").is_error);
+  // Which of them are open is no part of the configuration.
+  EXPECT_EQ(0, scene.changes);
 
   scene.has_panels = false;
   EXPECT_TRUE(call("list_panels").is_error);

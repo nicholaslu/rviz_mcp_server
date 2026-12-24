@@ -543,7 +543,11 @@ ToolResult editPanels(Scene & scene, EditHistory & history, const Json & argumen
     return ToolResult::error("RViz could not " + std::string(show ? "show" : "close") +
              " '" + panel->name + "'.");
   }
-  changed(scene, history);
+  // Which of an application's own panels are open is for it to keep: nothing
+  // in the .rviz file changes, and loading another is not to ask about it.
+  if (!classes.empty()) {
+    changed(scene, history);
+  }
   return ToolResult::json(Json{{"panel", panel->name}, {"visible", show}});
 }
 
