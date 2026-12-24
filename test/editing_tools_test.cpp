@@ -538,6 +538,34 @@ TEST_F(EditingToolsTest, RemovesADisplayAndNamesTheOthersWhenItIsNotThere)
   EXPECT_TRUE(watched.isNull());  // destroyed now, without an event loop to do it
 }
 
+TEST_F(EditingToolsTest, RenamesWithoutSharingAName)
+{
+  call("add_display", Json{{"class_id", "Group"}, {"name", "Sensors"}});
+  call("add_display", Json{{"class_id", "Fake"}, {"name", "Scan"}, {"group", "Sensors"}});
+
+  const auto renamed =
+    call("rename_display", Json{{"display", "Sensors/Scan"}, {"name", "Laser"}});
+  ASSERT_FALSE(renamed.is_error) << text(renamed);
+  EXPECT_EQ("Sensors/Laser", renamed.structured["path"]);
+  EXPECT_EQ("Sensors/Scan", renamed.structured["was"]);
+  EXPECT_EQ(3, scene.changes);
+
+  // A name in use anywhere gets a number; its own does not count.
+  EXPECT_EQ(
+    "Cloud2",
+    call("rename_display", Json{{"display", "Laser"}, {"name", "Cloud"}}).structured["name"]);
+  EXPECT_EQ(
+    "Cloud", call("rename_display", Json{{"display", "Cloud"}, {"name", "Cloud"}})
+    .structured["name"]);
+  EXPECT_EQ(4, scene.changes);
+  EXPECT_EQ(
+    "Global Options2",
+    call("rename_display", Json{{"display", "Cloud"}, {"name", "Global Options"}})
+    .structured["name"]);
+  EXPECT_TRUE(call("rename_display", Json{{"display", "Nope"}, {"name", "x"}}).is_error);
+  EXPECT_TRUE(call("rename_display", Json{{"display", "Cloud2"}, {"name", ""}}).is_error);
+}
+
 TEST_F(EditingToolsTest, TurnsADisplayOnAndOff)
 {
   EXPECT_FALSE(

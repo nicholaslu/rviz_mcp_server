@@ -43,12 +43,12 @@ for attempt in range(90):
         time.sleep(1)
 else:
     sys.exit("the panel's server did not answer")
-assert len(tools) == 22, f"{len(tools)} tools"
+assert len(tools) == 23, f"{len(tools)} tools"
 time.sleep(3)
 picture = [c for c in post("tools/call", {"name": "capture_view", "arguments": {}})["content"] if c["type"] == "image"]
 size = len(base64.b64decode(picture[0]["data"]))
 assert size > 1000, f"a picture of {size} bytes"
-print(f"22 tools; capture_view gave a picture of {size} bytes")
+print(f"23 tools; capture_view gave a picture of {size} bytes")
 PY
 # Nothing but ROS itself is sourced, as after an install by hand.
 HOME=$home LIBGL_ALWAYS_SOFTWARE=1 timeout 200 xvfb-run -a bash -c '

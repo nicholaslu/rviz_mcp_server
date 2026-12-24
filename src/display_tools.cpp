@@ -432,6 +432,31 @@ ToolResult setProperty(Scene & scene, EditHistory & history, const Json & argume
   return result;
 }
 
+ToolResult renameDisplay(Scene & scene, EditHistory & history, const Json & arguments)
+{
+  const auto wanted = stringArgument(arguments, "display");
+  const auto name = stringArgument(arguments, "name");
+  if (!wanted) {
+    return needs("display");
+  }
+  if (!name) {
+    return needs("name");
+  }
+  const FoundDisplay found = findOne(scene.root(), *wanted);
+  if (!found.display) {
+    return found.failure;
+  }
+  const std::string old_name = found.display->getNameStd();
+  const std::string new_name = unusedName(scene.root(), *name, found.display);
+  const std::string path =
+    found.path.substr(0, found.path.size() - old_name.size()) + new_name;
+  if (new_name != old_name) {
+    found.display->setName(QString::fromStdString(new_name));
+    changed(scene, history);
+  }
+  return ToolResult::json(Json{{"name", new_name}, {"path", path}, {"was", found.path}});
+}
+
 }  // namespace
 
 void registerDisplayTools(
@@ -490,6 +515,15 @@ void registerDisplayTools(
       changed(*s, *history);
       return ToolResult::json(Json{{"removed", found.path}});
     });
+
+  add(
+    registry, "rename_display", "Rename a display",
+    "Rename a display. A name already in use gets a number after it.",
+    objectSchema(
+      Json{{"display", displaySchema()}, {"name", Json{{"type", "string"}}}},
+      {"display", "name"}),
+    false,
+    [s, history](const Json & arguments) {return renameDisplay(*s, *history, arguments);});
 
   add(
     registry, "set_display_enabled", "Enable or disable a display",
