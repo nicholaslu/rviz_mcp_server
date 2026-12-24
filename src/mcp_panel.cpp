@@ -36,6 +36,7 @@
 #include <QPainter>  // NOLINT
 #include <QPointer>  // NOLINT
 #include <QPushButton>  // NOLINT
+#include <QResizeEvent>  // NOLINT
 #include <QScrollBar>  // NOLINT
 #include <QSpinBox>  // NOLINT
 #include <QStatusBar>  // NOLINT
@@ -239,6 +240,23 @@ private:
   QTreeWidget * tree_;
 };
 
+// The calls, in three columns. Call and Result share what Time leaves, but Call
+// is not made narrower than the longest word in a tool's name.
+class CallTree : public QTreeWidget
+{
+protected:
+  void resizeEvent(QResizeEvent * event) override
+  {
+    QTreeWidget::resizeEvent(event);
+    const int margin = style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, this) + 1;
+    const int word = fontMetrics().horizontalAdvance("confirmations") +
+      indentation() + 2 * margin + 1;
+    const int rest = viewport()->width() - columnWidth(kTimeColumn);
+    setColumnWidth(
+      kCallColumn, qMax(rest / 2, qMin(word, rest - header()->minimumSectionSize())));
+  }
+};
+
 }  // namespace
 
 McpPanel::McpPanel(QWidget * parent)
@@ -304,7 +322,7 @@ McpPanel::McpPanel(QWidget * parent)
   no_calls_->setWordWrap(true);
   no_calls_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
   calls_layout->addWidget(no_calls_);
-  calls_ = new QTreeWidget();
+  calls_ = new CallTree();
   calls_->setColumnCount(3);
   calls_->setHeaderLabels({"Call", "Result", "Time"});
   calls_->setItemDelegate(new WrappingDelegate(calls_));
@@ -316,7 +334,7 @@ McpPanel::McpPanel(QWidget * parent)
   calls_->header()->setSectionsMovable(false);
   calls_->header()->setStretchLastSection(false);
   calls_->header()->setMinimumSectionSize(40);
-  calls_->header()->setSectionResizeMode(kCallColumn, QHeaderView::Stretch);
+  calls_->header()->setSectionResizeMode(kCallColumn, QHeaderView::Fixed);
   calls_->header()->setSectionResizeMode(kResultColumn, QHeaderView::Stretch);
   calls_->header()->setSectionResizeMode(kTimeColumn, QHeaderView::ResizeToContents);
   calls_layout->addWidget(calls_, 1);
