@@ -13,7 +13,7 @@ succeeds, *Execute*.
 It does not reach topics, services, parameters or bags otherwise; other MCP
 servers do, and this one is meant to be used beside them.
 
-![RViz with the MCP Server panel, asking whether the AI may send a navigation goal that is marked in magenta in the 3D view](docs/images/rviz_mcp_server.png)
+![A simulated TurtleBot driving to a goal the AI sent, between the Navigation 2 panel and the MCP Server panel, which lists the AI's calls](docs/images/rviz_mcp_server.png)
 
 **TurtleBot3 with Navigation 2:** send a goal, then cancel it from the panel.
 
