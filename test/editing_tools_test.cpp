@@ -49,6 +49,8 @@ using TestApplication = QApplication;
 #ifdef RVIZ_STATIC_PLUGINS_ONLY
 #include "rviz_default_plugins/default_static_plugins.hpp"
 #endif
+#include "rviz_default_plugins/displays/pointcloud/get_transport_from_topic.hpp"
+
 #include "rviz_mcp_server/editing_tools.hpp"
 #include "rviz_mcp_server/endpoint.hpp"
 #include "rviz_mcp_server/rviz_tools.hpp"
@@ -680,18 +682,27 @@ TEST_F(EditingToolsTest, OffersWhatShowsATopicThroughATransport)
   EXPECT_NE(std::string::npos, text(two).find("rviz_default_plugins/Image"));
   EXPECT_NE(std::string::npos, text(two).find("rviz_default_plugins/Camera"));
   EXPECT_EQ(std::string::npos, text(two).find("DepthCloud"));
-  const auto points = call("add_display", Json{{"topic", "/points/zstd"}});
-  ASSERT_FALSE(points.is_error) << text(points);
-  EXPECT_EQ("rviz_default_plugins/PointCloud2", points.structured["class_id"]);
+  // Since 14.1.24 RViz knows only the point cloud transports that are installed;
+  // PointCloud2 cannot show another's topic, and is not offered for it.
+  const bool knows_zstd = "/points" ==
+    rviz_default_plugins::displays::getPointCloud2BaseTopicFromTopic("/points/zstd");
+  const auto expect_points = [&](const char * topic) {
+      const auto points = call("add_display", Json{{"topic", topic}});
+      EXPECT_EQ(!knows_zstd, points.is_error) << text(points);
+      if (knows_zstd) {
+        EXPECT_EQ("rviz_default_plugins/PointCloud2", points.structured["class_id"]);
+      } else {
+        EXPECT_NE(std::string::npos, text(points).find("give class_id"));
+      }
+    };
+  expect_points("/points/zstd");
   // With nothing published raw, as out of a bag, the message type says that it
   // is a transport's; a name alone does not.
   const auto bag = call("add_display", Json{{"topic", "/bag/image/compressed"}});
   EXPECT_TRUE(bag.is_error);
   EXPECT_NE(std::string::npos, text(bag).find("rviz_default_plugins/Image"));
   EXPECT_NE(std::string::npos, text(bag).find("rviz_default_plugins/Camera"));
-  const auto cloud_only = call("add_display", Json{{"topic", "/bag/points/zstd"}});
-  ASSERT_FALSE(cloud_only.is_error) << text(cloud_only);
-  EXPECT_EQ("rviz_default_plugins/PointCloud2", cloud_only.structured["class_id"]);
+  expect_points("/bag/points/zstd");
   const auto notes = call("add_display", Json{{"topic", "/notes/compressed"}});
   EXPECT_TRUE(notes.is_error);
   EXPECT_EQ(std::string::npos, text(notes).find("rviz_default_plugins/Image"));
@@ -706,7 +717,8 @@ TEST_F(EditingToolsTest, OffersWhatShowsATopicThroughATransport)
   const auto unlike = call(
     "add_display", Json{{"topic", "/points/zstd"}, {"class_id", "rviz_default_plugins/Image"}});
   ASSERT_FALSE(unlike.is_error) << text(unlike);
-  EXPECT_TRUE(unlike.structured.contains("note"));
+  // The note names what does show it, so there is none where nothing does.
+  EXPECT_EQ(knows_zstd, unlike.structured.contains("note"));
 }
 
 TEST_F(EditingToolsTest, TakesATopicThatIsNotThereYetOrOfATypeNoClassNames)
