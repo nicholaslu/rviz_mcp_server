@@ -37,6 +37,7 @@
 #include <QPointer>  // NOLINT
 #include <QPushButton>  // NOLINT
 #include <QResizeEvent>  // NOLINT
+#include <QScrollArea>  // NOLINT
 #include <QScrollBar>  // NOLINT
 #include <QSpinBox>  // NOLINT
 #include <QStatusBar>  // NOLINT
@@ -244,6 +245,21 @@ private:
 // is not made narrower than the longest word in a tool's name.
 class CallTree : public QTreeWidget
 {
+public:
+  // A few rows and the header. It takes what else the panel has, but the panel
+  // does not ask for more than this before it starts to scroll.
+  QSize sizeHint() const override
+  {
+    const int rows = 5 * (fontMetrics().height() + 4);
+    return QSize(
+      QTreeWidget::sizeHint().width(), header()->sizeHint().height() + rows + 2 * frameWidth());
+  }
+
+  QSize minimumSizeHint() const override
+  {
+    return QSize(QTreeWidget::minimumSizeHint().width(), sizeHint().height());
+  }
+
 protected:
   void resizeEvent(QResizeEvent * event) override
   {
@@ -257,13 +273,38 @@ protected:
   }
 };
 
+// The whole panel, which scrolls up and down when it is too low to show all of
+// it. It is as wide as its contents need, so it never scrolls sideways.
+class PanelScroll : public QScrollArea
+{
+public:
+  QSize minimumSizeHint() const override
+  {
+    const bool overlaid = style()->styleHint(QStyle::SH_ScrollBar_Transient, nullptr, this);
+    const int bar = overlaid ? 0 : verticalScrollBar()->sizeHint().width();
+    return QSize(
+      widget()->minimumSizeHint().width() + bar + 2 * frameWidth(),
+      QScrollArea::minimumSizeHint().height());
+  }
+
+protected:
+  bool eventFilter(QObject * object, QEvent * event) override
+  {
+    if (object == widget() && event->type() == QEvent::LayoutRequest) {
+      updateGeometry();  // the contents may need another width now
+    }
+    return QScrollArea::eventFilter(object, event);
+  }
+};
+
 }  // namespace
 
 McpPanel::McpPanel(QWidget * parent)
 : rviz_common::Panel(parent)
 {
   // The groups, their order and their words are those of RViz Mercury's panel.
-  auto * layout = new QVBoxLayout(this);
+  auto * contents = new QWidget();
+  auto * layout = new QVBoxLayout(contents);
 
   toggle_ = new QPushButton("Start server");
   toggle_->setCheckable(true);
@@ -339,6 +380,18 @@ McpPanel::McpPanel(QWidget * parent)
   calls_->header()->setSectionResizeMode(kTimeColumn, QHeaderView::ResizeToContents);
   calls_layout->addWidget(calls_, 1);
   layout->addWidget(calls, 1);
+
+  auto * scroll = new PanelScroll();
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setWidgetResizable(true);
+  scroll->setWidget(contents);
+  // The background stays the panel's own.
+  scroll->viewport()->setAutoFillBackground(false);
+  contents->setAutoFillBackground(false);
+  auto * outer = new QVBoxLayout(this);
+  outer->setContentsMargins(0, 0, 0, 0);
+  outer->addWidget(scroll);
 
   // A row's height depends on how wide its columns are.
   connect(
