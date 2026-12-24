@@ -14,8 +14,9 @@ Qt:
 
 `rviz_mcp_tools` holds the tools and `McpHost`, which is the server, its tools and
 its call log with no user interface: the panel puts one on it for the desktop, and
-RViz Mercury for the Mac and the iPad. `rviz_mcp_panel` is the RViz panel. The
-tools need RViz; the panel needs it built with widgets.
+another application can put its own. One does, the author's RViz app for macOS
+and iPad, called RViz Mercury in the source and not released. `rviz_mcp_panel` is
+the RViz panel. The tools need RViz; the panel needs it built with widgets.
 
 The host is given the one thing only an application knows: how to run a task on
 the thread that may touch RViz. The panel does it with Qt; an application without

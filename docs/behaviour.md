@@ -13,8 +13,8 @@
   arguments and how long it took.
 - The panel saves the port and the network choice. It never writes `Autostart`.
 
-A server only paused, as RViz Mercury's is on an iPad in the background, keeps
-its token and *Skip confirmations*.
+An application that only pauses the server, as one on an iPad must in the
+background, keeps its token and *Skip confirmations*.
 
 ## Saving and loading
 
@@ -22,8 +22,9 @@ Only absolute paths (or `~/...`) ending in `.rviz` are read or written. Loading
 does what File > Open does. On the desktop that is the displays, tools and views,
 the panels, the window and dock layout, and the window's file name; the MCP
 Server panel serving the request is kept, with its port and token, and takes the
-name and place the file gives it, or stays in view if the file has none. In RViz
-Mercury it is the displays, tools and views, as its own Open reads.
+name and place the file gives it, or stays in view if the file has none. In an
+application without widgets it is the displays, tools and views, as its own Open
+reads.
 
 "Saved" means written whole to some file, not necessarily the open one. It is
 judged by RViz's own mark together with the server's record of what its tools
@@ -48,8 +49,8 @@ with its frame and, for a pose, the heading in degrees; it says so when nothing 
 listening on the topic. While it is open a magenta arrow or ball in the 3D view
 marks the place. The mark is only drawn: it is not published, not saved and not
 listed with the displays. The question does not cover the view and can be left
-open while the view is turned: a small window on the desktop, a card at the lower
-edge of the view in RViz Mercury. No button is its default, and "Allow" can be
+open while the view is turned: on the desktop it is a small window of its own.
+No button is its default, and "Allow" can be
 pressed only a moment after it appears.
 
 The message is sent by the publisher of RViz's own toolbar tool, so topic, QoS,
