@@ -2,6 +2,15 @@
 Changelog for package rviz_mcp_server
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* ``add_display`` can take a topic, from which it picks the display class,
+  properties and a group, and can copy a display.
+* ``list_display_classes`` gives the message types each class takes, and lists
+  Group.
+* ``set_property`` can set several properties at once.
+* New tools ``rename_display``, ``move_display`` and ``reset``.
+
 0.1.0 (2026-12-24)
 ------------------
 * First release: an MCP server as an RViz panel, for ROS 2 Jazzy.

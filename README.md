@@ -122,8 +122,8 @@ and run Claude Code on the computer that runs RViz.
 
 ## What it can do
 
-The first six read RViz, the next ones change what it shows and publish
-nothing, and the last ones send one message to a robot.
+Only the three `publish_` tools send anything, one message each to a robot; the
+others read RViz or change what it shows.
 
 | Tool | What it gives |
 |---|---|
@@ -133,9 +133,12 @@ nothing, and the last ones send one message to a robot.
 | `set_fixed_frame` | Changes the fixed frame; nothing is published and no robot moves |
 | `list_tf_frames` | The TF frames with their parents, and whether each has a transform to the fixed frame, with the reason when it does not |
 | `capture_view` | A PNG of the 3D view, scaled to at most `max_width` pixels |
-| `list_display_classes` | The kinds of display that can be added |
-| `add_display`, `remove_display`, `set_display_enabled` | As the Displays panel's Add, Remove and checkbox |
-| `set_property` | One setting of a display or of Global Options (`Topic`, `Topic/Reliability Policy`, `Color`, ...), checked against its kind; read-only ones are refused |
+| `list_display_classes` | The kinds of display that can be added, with the message types each takes |
+| `add_display` | As the Displays panel's Add or Duplicate: by `class_id`, by `topic` (which picks the class), or `copy_of` another, with the name, group and properties in the same call. Nothing is added if any part is wrong |
+| `remove_display`, `set_display_enabled` | As Remove and the checkbox |
+| `rename_display`, `move_display` | Renames; reorders, and moves into or out of a group |
+| `set_property` | One setting or several of a display or of Global Options (`Topic`, `Topic/Reliability Policy`, `Color`, ...), each checked against its kind; read-only ones are refused |
+| `reset` | Clears what one display has received, or without a `display`, as RViz's Reset button: all displays, TF and the time |
 | `get_view`, `set_view` | The view type, camera settings and saved views; change the type and the settings |
 | `list_tools`, `set_current_tool` | The tools, and which is current. A tool acts only when the person clicks in the view |
 | `read_config` | The configuration as it is, or a `.rviz` file's contents |
