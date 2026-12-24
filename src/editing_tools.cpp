@@ -38,8 +38,6 @@
 #include <QStyleOptionViewItem>  // NOLINT
 #endif
 
-#include "rviz_common/display.hpp"
-#include "rviz_common/display_group.hpp"
 #include "rviz_common/properties/bool_property.hpp"
 #include "rviz_common/properties/color_property.hpp"
 #include "rviz_common/properties/enum_property.hpp"
@@ -52,21 +50,137 @@
 #include "rviz_common/properties/string_property.hpp"
 #include "rviz_common/properties/vector_property.hpp"
 #include "rviz_mcp_server/rviz_tools.hpp"
+#include "editing_common.hpp"
 #include "one_line.hpp"
 
 namespace rviz_mcp_server
 {
 
 namespace properties = rviz_common::properties;
+using detail::add;
+using detail::changed;
+using detail::joined;
+using detail::needs;
+using detail::objectSchema;
+using detail::resolveClass;
+using detail::setBelow;
+using detail::stringArgument;
 using properties::Property;
-using rviz_common::Display;
-using rviz_common::DisplayGroup;
+
+namespace detail
+{
+
+std::string joined(const std::vector<std::string> & items)
+{
+  std::string out;
+  for (const auto & item : items) {
+    out += "\n  " + item;
+  }
+  return out;
+}
+
+std::optional<std::string> stringArgument(const Json & arguments, const char * key)
+{
+  const auto found = arguments.find(key);
+  if (found == arguments.end() || !found->is_string() || found->get<std::string>().empty()) {
+    return std::nullopt;
+  }
+  return found->get<std::string>();
+}
+
+ToolResult needs(const char * key)
+{
+  return ToolResult::error(std::string("'") + key + "' must be a non-empty string.");
+}
+
+/// A class by its full id, or by the part after the last '/' if only one has it.
+std::optional<std::string> resolveClass(
+  const std::string & wanted, const std::vector<std::string> & classes)
+{
+  std::vector<std::string> matches;
+  for (const auto & class_id : classes) {
+    if (class_id == wanted) {
+      return class_id;
+    }
+    const size_t slash = class_id.rfind('/');
+    if (slash != std::string::npos && class_id.substr(slash + 1) == wanted) {
+      matches.push_back(class_id);
+    }
+  }
+  if (matches.size() == 1) {
+    return matches.front();
+  }
+  return std::nullopt;
+}
+
+std::vector<std::string> childNames(Property * property)
+{
+  std::vector<std::string> names;
+  for (int i = 0; property && i < property->numChildren(); ++i) {
+    Property * child = property->childAt(i);
+    if (!dynamic_cast<properties::StatusProperty *>(child)) {
+      names.push_back(child->getName().toStdString());
+    }
+  }
+  return names;
+}
+
+/// Set the property at `path` below `root`; the result says what it holds now,
+/// which is not what was asked where the property keeps it within bounds.
+ToolResult setBelow(
+  Property * root, const std::string & where, const std::string & path, const Json & value)
+{
+  Property * property = findProperty(root, path);
+  if (!property) {
+    return ToolResult::error(
+      where + " has no property '" + path + "'. It has:" + joined(childNames(root)) +
+      "\nName a property under another as 'Parent/Child'.");
+  }
+  if (const auto problem = setPropertyValue(property, value)) {
+    return ToolResult::error(where + ", '" + path + "': " + *problem);
+  }
+  return ToolResult::json(Json{{"target", where}, {"property", propertyJson(property, 1)}});
+}
+
+Json objectSchema(Json properties, std::vector<std::string> required)
+{
+  Json schema{{"type", "object"}, {"properties", std::move(properties)},
+    {"additionalProperties", false}};
+  if (!required.empty()) {
+    schema["required"] = std::move(required);
+  }
+  return schema;
+}
+
+void add(
+  ToolRegistry & registry, const char * name, const char * title, const std::string & description,
+  Json schema, bool read_only, ToolHandler handler,
+  decltype(Tool::confirmation) confirmation)
+{
+  Tool tool;
+  tool.name = name;
+  tool.title = title;
+  tool.description = description;
+  tool.input_schema = std::move(schema);
+  tool.read_only = read_only;
+  tool.handler = std::move(handler);
+  tool.confirmation = std::move(confirmation);
+  registry.add(std::move(tool));
+}
+
+/// Every change a tool makes goes through here.
+void changed(Scene & scene, EditHistory & history)
+{
+  history.unwritten = true;
+  scene.configChanged();
+}
+
+}  // namespace detail
 
 namespace
 {
 
 constexpr size_t kMaxConfigBytes = 1024 * 1024;
-const char kGlobalOptions[] = "Global Options";
 
 template<typename T, typename = void>
 struct ListsOptions : std::false_type {};
@@ -108,29 +222,6 @@ std::string lower(std::string text)
   return text;
 }
 
-std::string joined(const std::vector<std::string> & items)
-{
-  std::string out;
-  for (const auto & item : items) {
-    out += "\n  " + item;
-  }
-  return out;
-}
-
-std::optional<std::string> stringArgument(const Json & arguments, const char * key)
-{
-  const auto found = arguments.find(key);
-  if (found == arguments.end() || !found->is_string() || found->get<std::string>().empty()) {
-    return std::nullopt;
-  }
-  return found->get<std::string>();
-}
-
-ToolResult needs(const char * key)
-{
-  return ToolResult::error(std::string("'") + key + "' must be a non-empty string.");
-}
-
 /// The number members of an object, in the order asked for.
 bool numbers(const Json & value, const std::vector<const char *> & keys, std::vector<float> * out)
 {
@@ -147,129 +238,6 @@ bool numbers(const Json & value, const std::vector<const char *> & keys, std::ve
   return true;
 }
 
-/// A class by its full id, or by the part after the last '/' if only one has it.
-std::optional<std::string> resolveClass(
-  const std::string & wanted, const std::vector<std::string> & classes)
-{
-  std::vector<std::string> matches;
-  for (const auto & class_id : classes) {
-    if (class_id == wanted) {
-      return class_id;
-    }
-    const size_t slash = class_id.rfind('/');
-    if (slash != std::string::npos && class_id.substr(slash + 1) == wanted) {
-      matches.push_back(class_id);
-    }
-  }
-  if (matches.size() == 1) {
-    return matches.front();
-  }
-  return std::nullopt;
-}
-
-struct FoundDisplay
-{
-  Display * display = nullptr;
-  std::string path;
-  ToolResult failure;
-};
-
-FoundDisplay findOne(DisplayGroup * root, const std::string & wanted)
-{
-  const auto entries = collectDisplays(root);
-  std::vector<const DisplayEntry *> matches;
-  for (const auto & entry : entries) {
-    if (entry.path == wanted) {
-      matches = {&entry};
-      break;
-    }
-    if (entry.display->getNameStd() == wanted) {
-      matches.push_back(&entry);
-    }
-  }
-  FoundDisplay found;
-  std::vector<std::string> paths;
-  if (matches.size() == 1) {
-    found.display = matches[0]->display;
-    found.path = matches[0]->path;
-    return found;
-  }
-  if (matches.empty()) {
-    for (const auto & entry : entries) {
-      paths.push_back(entry.path);
-    }
-    found.failure = ToolResult::error(
-      "No display named '" + wanted + "'. The displays are:" + joined(paths));
-  } else {
-    for (const auto * match : matches) {
-      paths.push_back(match->path);
-    }
-    found.failure = ToolResult::error(
-      "More than one display is named '" + wanted + "'; give its path:" + joined(paths));
-  }
-  return found;
-}
-
-std::vector<std::string> childNames(Property * property)
-{
-  std::vector<std::string> names;
-  for (int i = 0; property && i < property->numChildren(); ++i) {
-    Property * child = property->childAt(i);
-    if (!dynamic_cast<properties::StatusProperty *>(child)) {
-      names.push_back(child->getName().toStdString());
-    }
-  }
-  return names;
-}
-
-/// Set the property at `path` below `root`; the result says what it holds now,
-/// which is not what was asked where the property keeps it within bounds.
-ToolResult setBelow(
-  Property * root, const std::string & where, const std::string & path, const Json & value)
-{
-  Property * property = findProperty(root, path);
-  if (!property) {
-    return ToolResult::error(
-      where + " has no property '" + path + "'. It has:" + joined(childNames(root)) +
-      "\nName a property under another as 'Parent/Child'.");
-  }
-  if (const auto problem = setPropertyValue(property, value)) {
-    return ToolResult::error(where + ", '" + path + "': " + *problem);
-  }
-  return ToolResult::json(Json{{"target", where}, {"property", propertyJson(property, 1)}});
-}
-
-Json displaySchema()
-{
-  return Json{{"type", "string"}, {"description", "Name, or path 'Group/Name'."}};
-}
-
-Json objectSchema(Json properties, std::vector<std::string> required = {})
-{
-  Json schema{{"type", "object"}, {"properties", std::move(properties)},
-    {"additionalProperties", false}};
-  if (!required.empty()) {
-    schema["required"] = std::move(required);
-  }
-  return schema;
-}
-
-void add(
-  ToolRegistry & registry, const char * name, const char * title, const std::string & description,
-  Json schema, bool read_only, ToolHandler handler,
-  decltype(Tool::confirmation) confirmation = nullptr)
-{
-  Tool tool;
-  tool.name = name;
-  tool.title = title;
-  tool.description = description;
-  tool.input_schema = std::move(schema);
-  tool.read_only = read_only;
-  tool.handler = std::move(handler);
-  tool.confirmation = std::move(confirmation);
-  registry.add(std::move(tool));
-}
-
 Json viewJson(Scene & scene)
 {
   Json result{{"class_id", scene.currentViewClass()},
@@ -278,13 +246,6 @@ Json viewJson(Scene & scene)
     result["view"] = propertyJson(view, 3);
   }
   return result;
-}
-
-/// Every change a tool makes goes through here.
-void changed(Scene & scene, EditHistory & history)
-{
-  history.unwritten = true;
-  scene.configChanged();
 }
 
 ToolResult setView(Scene & scene, EditHistory & history, const Json & arguments)
@@ -552,164 +513,7 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
   auto history = std::make_shared<EditHistory>();
   Scene * s = &scene;
 
-  add(
-    registry, "list_display_classes", "List display classes",
-    "The kinds of display add_display can add, and what each shows.",
-      objectSchema(Json::object()), true,
-    [s](const Json &) {
-      Json classes = Json::array();
-      for (const auto & item : s->displayClasses()) {
-        classes.push_back(Json{{"class_id", item.class_id}, {"description", item.description}});
-      }
-      return ToolResult::json(Json{{"classes", std::move(classes)}});
-    });
-
-  add(
-    registry, "add_display", "Add a display",
-    "Add a display, enabled by default. Set its topic with set_property 'Topic'.",
-    objectSchema(
-      Json{{"class_id", Json{{"type", "string"},
-          {"description", "From list_display_classes; 'Grid' will do if unambiguous."}}},
-        {"name", Json{{"type", "string"}}}, {"enabled", Json{{"type", "boolean"}}}},
-      {"class_id"}),
-    false,
-    [s, history](const Json & arguments) {
-      const auto wanted = stringArgument(arguments, "class_id");
-      if (!wanted) {
-        return needs("class_id");
-      }
-      std::vector<std::string> ids;
-      for (const auto & item : s->displayClasses()) {
-        ids.push_back(item.class_id);
-      }
-      const auto class_id = resolveClass(*wanted, ids);
-      if (!class_id) {
-        return ToolResult::error(
-          "No display class '" + *wanted + "'; see list_display_classes.");
-      }
-      const Json enabled = arguments.value("enabled", Json(true));
-      if (!enabled.is_boolean()) {
-        return ToolResult::error("'enabled' must be true or false.");
-      }
-      std::string name = stringArgument(arguments, "name").value_or(
-        class_id->substr(class_id->rfind('/') + 1));
-      // Names are how displays are told apart here, so a second Grid is "Grid2".
-      std::vector<std::string> taken;
-      for (const auto & entry : collectDisplays(s->root())) {
-        taken.push_back(entry.display->getNameStd());
-      }
-      const std::string base = name;
-      for (int i = 2; std::find(taken.begin(), taken.end(), name) != taken.end(); ++i) {
-        name = base + std::to_string(i);
-      }
-      std::string error;
-      Display * display = s->makeDisplay(*class_id, &error);
-      if (!display) {
-        return ToolResult::error("Could not load " + *class_id + ": " + error);
-      }
-      s->root()->addDisplay(display);
-      s->initializeDisplay(display);
-      display->setName(QString::fromStdString(name));
-      display->setEnabled(enabled.get<bool>());
-      changed(*s, *history);
-      return ToolResult::json(
-        Json{{"added", name}, {"class_id", *class_id}, {"display", propertyJson(display, 2)}});
-    });
-
-  add(
-    registry, "remove_display", "Remove a display",
-    "Remove a display (a group with its contents). Its settings are lost.",
-    objectSchema(Json{{"display", displaySchema()}}, {"display"}), false,
-    [s, history](const Json & arguments) {
-      const auto wanted = stringArgument(arguments, "display");
-      if (!wanted) {
-        return needs("display");
-      }
-      const FoundDisplay found = findOne(s->root(), *wanted);
-      if (!found.display) {
-        return found.failure;
-      }
-      auto * parent = qobject_cast<DisplayGroup *>(found.display->getParent());
-      if (!parent) {
-        return ToolResult::error("'" + found.path + "' cannot be removed.");
-      }
-      // Off first, which stops it subscribing and hides what it draws, then gone
-      // at once, as loading a configuration does. Not deleteLater(), which the
-      // Displays panel uses: an application that runs no Qt event loop of its
-      // own, as RViz Mercury, never gets to it, and the display stays drawn.
-      found.display->setEnabled(false);
-      parent->takeDisplay(found.display);
-      delete found.display;
-      changed(*s, *history);
-      return ToolResult::json(Json{{"removed", found.path}});
-    });
-
-  add(
-    registry, "set_display_enabled", "Enable or disable a display",
-    "Turn a display on or off.",
-    objectSchema(
-      Json{{"display", displaySchema()}, {"enabled", Json{{"type", "boolean"}}}},
-      {"display", "enabled"}),
-    false,
-    [s, history](const Json & arguments) {
-      const auto wanted = stringArgument(arguments, "display");
-      if (!wanted) {
-        return needs("display");
-      }
-      const auto enabled = arguments.find("enabled");
-      if (enabled == arguments.end() || !enabled->is_boolean()) {
-        return ToolResult::error("'enabled' must be true or false.");
-      }
-      const FoundDisplay found = findOne(s->root(), *wanted);
-      if (!found.display) {
-        return found.failure;
-      }
-      found.display->setEnabled(enabled->get<bool>());
-      changed(*s, *history);
-      return ToolResult::json(
-        Json{{"display", found.path}, {"enabled", found.display->isEnabled()}});
-    });
-
-  add(
-    registry, "set_property", "Set a property",
-    "Change one setting of a display or of 'Global Options'; get_display shows each property's "
-    "type and value. Nested ones are 'Parent/Child', such as 'Topic/Reliability Policy'. A "
-    "color is 'r; g; b', a vector {x, y, z}. A new topic makes RViz subscribe.",
-    objectSchema(
-      Json{{"display", displaySchema()}, {"property", Json{{"type", "string"}}},
-        {"value", Json{{"description", "Of the property's type."}}}},
-      {"display", "property", "value"}),
-    false,
-    [s, history](const Json & arguments) {
-      const auto wanted = stringArgument(arguments, "display");
-      const auto property = stringArgument(arguments, "property");
-      if (!wanted) {
-        return needs("display");
-      }
-      if (!property) {
-        return needs("property");
-      }
-      if (!arguments.contains("value")) {
-        return ToolResult::error("'value' is missing.");
-      }
-      Property * target = nullptr;
-      std::string where = *wanted;
-      if (*wanted == kGlobalOptions) {
-        target = s->root()->subProp(kGlobalOptions);
-      } else {
-        const FoundDisplay found = findOne(s->root(), *wanted);
-        if (!found.display) {
-          return found.failure;
-        }
-        target = found.display;
-        where = found.path;
-      }
-      ToolResult result = setBelow(target, where, *property, arguments["value"]);
-      if (!result.is_error) {
-        changed(*s, *history);
-      }
-      return result;
-    });
+  registerDisplayTools(registry, scene, history);
 
   add(
     registry, "get_view", "Get the view",

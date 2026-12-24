@@ -85,6 +85,7 @@ if(RVIZ_MCP_WITH_RVIZ)
   add_library(rviz_mcp_tools ${rviz_mcp_core_library_type}
     src/context_publish.cpp
     src/context_scene.cpp
+    src/display_tools.cpp
     src/editing_tools.cpp
     src/mcp_host.cpp
     src/publish_tools.cpp

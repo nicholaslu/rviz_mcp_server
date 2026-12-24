@@ -1,0 +1,71 @@
+// Copyright 2026 Lu Zhiyuan
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef EDITING_COMMON_HPP_
+#define EDITING_COMMON_HPP_
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "rviz_mcp_server/editing_tools.hpp"
+#include "rviz_mcp_server/scene.hpp"
+#include "rviz_mcp_server/tool.hpp"
+
+namespace rviz_mcp_server
+{
+
+/// Registers the tools for the displays, the Displays panel's part of
+/// registerEditingTools().
+void registerDisplayTools(
+  ToolRegistry & registry, Scene & scene, const std::shared_ptr<EditHistory> & history);
+
+/// What the editing tools' two files share.
+namespace detail
+{
+
+std::string joined(const std::vector<std::string> & items);
+
+std::optional<std::string> stringArgument(const Json & arguments, const char * key);
+
+ToolResult needs(const char * key);
+
+/// A class by its full id, or by the part after the last '/' if only one has it.
+std::optional<std::string> resolveClass(
+  const std::string & wanted, const std::vector<std::string> & classes);
+
+/// The names of a property's children, the ones set_property can name.
+std::vector<std::string> childNames(rviz_common::properties::Property * property);
+
+/// Set the property at `path` below `root`; the result says what it holds now,
+/// which is not what was asked where the property keeps it within bounds.
+ToolResult setBelow(
+  rviz_common::properties::Property * root, const std::string & where, const std::string & path,
+  const Json & value);
+
+Json objectSchema(Json properties, std::vector<std::string> required = {});
+
+void add(
+  ToolRegistry & registry, const char * name, const char * title, const std::string & description,
+  Json schema, bool read_only, ToolHandler handler,
+  decltype(Tool::confirmation) confirmation = nullptr);
+
+/// Every change a tool makes goes through here.
+void changed(Scene & scene, EditHistory & history);
+
+}  // namespace detail
+}  // namespace rviz_mcp_server
+
+#endif  // EDITING_COMMON_HPP_
