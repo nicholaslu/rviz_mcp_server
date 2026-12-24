@@ -15,6 +15,17 @@ servers do, and this one is meant to be used beside them.
 
 ![RViz with the MCP Server panel, asking whether the AI may send a navigation goal that is marked in magenta in the 3D view](docs/images/rviz_mcp_server.png)
 
+**TurtleBot3 with Navigation 2:** send a goal, then cancel it from the panel.
+
+https://github.com/user-attachments/assets/75c38ff6-6df0-42f9-8adc-3890fcde9931
+
+**Panda arm with MoveIt 2:** raise the gripper 10 cm, planning before executing.
+
+https://github.com/user-attachments/assets/58ca9132-ec74-405e-9dc2-802948dc1c09
+
+Both are simulated and shown at real speed. A script clicks *Allow* here;
+normally you do.
+
 > [!WARNING]
 > **Whoever can connect can use it.** By default the server listens only on this
 > computer and asks for no password, so any program on this computer can
