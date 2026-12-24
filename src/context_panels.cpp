@@ -135,7 +135,10 @@ std::optional<std::vector<PanelEntry>> contextPanels(rviz_common::DisplayContext
   // The windows of Image and Camera displays are docks too, but not panels.
   std::vector<PanelEntry> panels;
   for (auto * panel : frame->findChildren<rviz_common::Panel *>()) {
-    if (auto * dock = dockOf(panel)) {
+    auto * dock = dockOf(panel);
+    // A display may put a panel of its own making in its window, as MoveIt's
+    // does. It has neither name nor class, and goes with the display.
+    if (dock && !(panel->getName().isEmpty() && panel->getClassId().isEmpty())) {
       panels.push_back(
         {panel->getName().toStdString(), panel->getClassId().toStdString(),
           dock->toggleViewAction()->isChecked()});
