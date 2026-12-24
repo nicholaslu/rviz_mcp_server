@@ -34,6 +34,7 @@
 #include <QMessageBox>  // NOLINT
 #include <QMetaObject>  // NOLINT
 #include <QPainter>  // NOLINT
+#include <QPainterPath>  // NOLINT
 #include <QPointer>  // NOLINT
 #include <QPushButton>  // NOLINT
 #include <QResizeEvent>  // NOLINT
@@ -76,8 +77,79 @@ constexpr int kTimeColumn = 2;
 // the window's lower edge it is put.
 constexpr int kArmDelayMs = 1500;
 constexpr int kArmMargin = 40;
-const char kWarningStyle[] =
-  "background: #c0392b; color: white; font-weight: bold; padding: 4px; border-radius: 4px;";
+// The notice in RViz's status bar. It has no padding above or below: the bar is
+// to stay as high as it was, and the text on the line of the others in it.
+const char kBadgeStyle[] =
+  "background: #c0392b; color: white; font-weight: bold; padding: 0px 6px; border-radius: 4px;";
+
+// The red of the warning beside the switch: darker on a light window, lighter
+// on a dark one, to be read on either. Looked up when painting, so that it
+// follows a change of appearance.
+QColor warningColour(const QPalette & palette)
+{
+  return palette.color(QPalette::Window).lightness() < 128 ?
+         QColor(0xff, 0x6b, 0x60) : QColor(0xc0, 0x39, 0x2b);
+}
+
+// A warning triangle, standing on the first line of the text beside it.
+class WarningSign : public QWidget
+{
+public:
+  WarningSign()
+  {
+    QFont bold = font();
+    bold.setBold(true);
+    setFont(bold);
+    const int line = fontMetrics().height();
+    setFixedSize(line, line);
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override
+  {
+    const qreal foot = fontMetrics().ascent();
+    const qreal high = fontMetrics().capHeight() + 3.0;
+    const qreal middle = width() / 2.0;
+    const qreal half = qMin(high * 0.6, middle - 1.0);
+    QPainterPath sign;
+    sign.moveTo(middle, foot - high);
+    sign.lineTo(middle + half, foot);
+    sign.lineTo(middle - half, foot);
+    sign.closeSubpath();
+    // The exclamation mark is a hole in it.
+    sign.addRect(QRectF(middle - 0.8, foot - high * 0.68, 1.6, high * 0.36));
+    sign.addEllipse(QPointF(middle, foot - high * 0.16), 0.9, 0.9);
+
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QColor colour = warningColour(palette());
+    painter.setPen(QPen(colour, 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(colour);
+    painter.drawPath(sign);
+  }
+};
+
+// Bold text in the warning's red, on the window's own background.
+class WarningText : public QLabel
+{
+public:
+  explicit WarningText(const QString & text)
+  : QLabel(text)
+  {
+    QFont bold = font();
+    bold.setBold(true);
+    setFont(bold);
+    setWordWrap(true);
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override
+  {
+    QPainter painter(this);
+    painter.setPen(warningColour(palette()));
+    painter.drawText(contentsRect(), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, text());
+  }
+};
 
 /// A small button that copies a line. Its two sheets are drawn when it is
 /// painted, in the palette's colour, so they follow a light or dark appearance.
@@ -331,11 +403,16 @@ McpPanel::McpPanel(QWidget * parent)
     "replaced and unsaved changes discarded. The AI can turn this on too. Not saved, and off "
     "again when the server stops.");
   server_layout->addWidget(skip_);
-  warning_ = new QLabel(
-    "The AI can publish goals, overwrite files and discard unsaved changes without asking. "
-    "A robot may move with nobody checking.");
-  warning_->setWordWrap(true);
-  warning_->setStyleSheet(kWarningStyle);
+  warning_ = new QWidget();
+  auto * warning_layout = new QHBoxLayout(warning_);
+  warning_layout->setContentsMargins(0, 0, 0, 0);
+  warning_layout->setSpacing(6);
+  warning_layout->addWidget(new WarningSign(), 0, Qt::AlignTop);
+  // In the words of RViz Mercury's panel.
+  warning_layout->addWidget(
+    new WarningText(
+      "The AI can move the robot, overwrite files and discard unsaved changes without asking."),
+    1);
   server_layout->addWidget(warning_);
 
   error_ = new QLabel();
@@ -585,7 +662,7 @@ void McpPanel::showSwitch()
   auto * window = manager ? dynamic_cast<QMainWindow *>(manager->getParentWindow()) : nullptr;
   if (!badge_ && window) {
     badge_ = new QLabel("MCP: AI acts without asking");
-    badge_->setStyleSheet(kWarningStyle);
+    badge_->setStyleSheet(kBadgeStyle);
     window->statusBar()->addPermanentWidget(badge_);
   }
 }

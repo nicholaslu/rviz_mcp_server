@@ -89,7 +89,7 @@ private:
   QLabel * error_ = nullptr;
   QLabel * status_ = nullptr;
   QCheckBox * skip_ = nullptr;
-  QLabel * warning_ = nullptr;
+  QWidget * warning_ = nullptr;
   /// In RViz's status bar while the switch is on, where a closed panel does
   /// not hide it.
   QPointer<QLabel> badge_;
