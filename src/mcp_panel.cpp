@@ -661,7 +661,10 @@ void McpPanel::showSwitch()
   auto * manager = getDisplayContext()->getWindowManager();
   auto * window = manager ? dynamic_cast<QMainWindow *>(manager->getParentWindow()) : nullptr;
   if (!badge_ && window) {
-    badge_ = new QLabel("MCP: AI acts without asking");
+    // In the words of RViz Mercury's notice. They do not say where to turn it
+    // off, so the tooltip does.
+    badge_ = new QLabel("AI acts without asking");
+    badge_->setToolTip("Skip confirmations is on. Turn it off in the MCP Server panel.");
     badge_->setStyleSheet(kBadgeStyle);
     window->statusBar()->addPermanentWidget(badge_);
   }
