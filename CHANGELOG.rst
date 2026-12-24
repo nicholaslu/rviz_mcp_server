@@ -2,40 +2,36 @@
 Changelog for package rviz_mcp_server
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
-* ``add_display`` can take a topic, from which it picks the display class,
-  properties and a group, and can copy a display.
-* ``list_display_classes`` gives the message types each class takes, and lists
-  Group.
-* ``set_property`` can set several properties at once.
-* New tools ``rename_display``, ``move_display`` and ``reset``.
-* Results take fewer bytes: they are no longer indented, and ``add_display`` and
-  ``set_property`` leave out the properties' descriptions, which
-  ``get_display`` still gives.
-* ``capture_view`` can capture an Image or Camera display's window.
-* Pictures from ``capture_view`` are opaque; a Camera display's window could
-  come out see-through.
-* New tool ``pick`` reads the 3D point and the objects at a place in the view.
-* New tool ``edit_saved_view``, and ``set_view`` can switch to a saved view.
-* New tool ``edit_toolbar``; ``list_tools`` gives each tool's settings, and
-  ``set_property`` changes them.
-* New tools ``list_panels`` and ``edit_panels``.
-* New tool ``set_paused``, and ``get_global_options`` says whether RViz is
-  paused.
-* The question about a goal, a pose estimate or a point can be answered while a
-  dialog is open in RViz; before, it could not be clicked. It stays on the screen
-  when RViz's window is taller than that.
-* New tools ``read_controls``, for the panels other packages add and for dialogs,
-  ``list_interactive_markers``, and ``operate``, which works both: it presses
-  buttons, sets values, drags markers and chooses from their menus, after one
-  question that lists the steps.
+0.2.0 (2026-12-25)
+------------------
+* Panels of other packages and interactive markers can be worked: Navigation 2's
+  panels, MoveIt's *MotionPlanning*, an arm's end effector marker.
+  ``read_controls`` and ``list_interactive_markers`` show what there is;
+  ``operate`` presses buttons, sets values, drags markers and chooses from their
+  menus, up to ten steps after one question that lists them.
 * ``publish_goal_pose`` can send through another goal tool, such as Navigation
-  2's, whose panel can then cancel it.
-* Displays, tools and panels are not removed, nor a configuration loaded, while a
-  dialog is open: what opened it was destroyed, and RViz crashed.
-* ``add_display`` can add InteractiveMarkers where MoveIt is loaded.
-* ``list_panels`` leaves out windows that MoveIt's displays open for themselves.
+  2's, whose panel then shows the progress and can cancel.
+* What a person can do in the Displays panel, an agent can too: ``add_display``
+  takes a topic, properties and a group, and duplicates a display;
+  ``rename_display``, ``move_display`` and ``reset`` are new; ``set_property``
+  sets several properties at once; ``list_display_classes`` gives the message
+  types each class takes.
+* So with the toolbar, the panels, the saved views and pausing:
+  ``edit_toolbar``, ``list_panels``, ``edit_panels``, ``edit_saved_view`` and
+  ``set_paused``.
+* ``pick`` reads the 3D point and the objects at a place in the view, and
+  ``capture_view`` can capture an Image or Camera display's window. Its pictures
+  are opaque now.
+* Changed: results are shorter. They are not indented, and ``add_display`` and
+  ``set_property`` leave out the properties' descriptions, which ``get_display``
+  still gives.
+* Changed: while a dialog is open in RViz, displays, tools and panels are not
+  removed and no configuration is loaded, as RViz crashed when what had opened the
+  dialog was gone.
+* Fixed: a question could not be answered while a dialog was open, and was off the
+  screen when RViz's window was taller than that.
+* Fixed: ``add_display`` could not add InteractiveMarkers where MoveIt is loaded.
+* Contributors: Lu Zhiyuan
 
 0.1.0 (2026-12-24)
 ------------------

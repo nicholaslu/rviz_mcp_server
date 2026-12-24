@@ -80,7 +80,7 @@ public:
   struct Options
   {
     std::string server_name = "rviz_mcp_server";
-    std::string server_version = "0.1.0";
+    std::string server_version = "0.2.0";
     /// Guidance for the model, returned from initialize and server/discover.
     std::string instructions;
     /// Bearer token required of every request. Empty means none is required,
