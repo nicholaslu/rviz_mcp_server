@@ -255,6 +255,9 @@ Property * globalOptions(DisplayContext * context)
 Json globalOptionsJson(DisplayContext * context)
 {
   Json result{{"fixed_frame", context->getFixedFrame().toStdString()}};
+  if (auto * frames = context->getFrameManager()) {
+    result["paused"] = frames->getPause();
+  }
   if (Property * options = globalOptions(context)) {
     Json properties = Json::array();
     for (int i = 0; i < options->numChildren(); ++i) {

@@ -129,7 +129,7 @@ others read RViz or change what it shows.
 |---|---|
 | `list_displays` | Each display's name, class, whether it is enabled, and its status: the worst level and every message, such as `No transform from [laser] to [map]` |
 | `get_display` | One display's whole property tree, each property with name, type, value and description |
-| `get_global_options` | Fixed frame, background color, frame rate, and the global status |
+| `get_global_options` | Fixed frame, background color, frame rate, the global status, and whether RViz is paused |
 | `set_fixed_frame` | Changes the fixed frame; nothing is published and no robot moves |
 | `list_tf_frames` | The TF frames with their parents, and whether each has a transform to the fixed frame, with the reason when it does not |
 | `capture_view` | A PNG of the 3D view, or with `display`, of an Image or Camera display's window, scaled to at most `max_width` pixels |
@@ -144,6 +144,7 @@ others read RViz or change what it shows.
 | `edit_saved_view` | Keeps the current view under a name, as the Views panel's Save, or renames or removes a saved view; `set_view` switches to one with `saved` |
 | `list_tools`, `set_current_tool` | The tools with their settings, which is current, and the classes that can be added. A tool acts only when the person clicks in the view |
 | `edit_toolbar` | Adds or removes a tool, as the toolbar's + and -; `set_property` with `tool` changes its settings, such as the topic `publish_goal_pose` sends to |
+| `set_paused` | The Time panel's Pause. TF and Axes displays stand still, but new messages are still shown, and markers go on moving with TF |
 | `list_panels`, `edit_panels` | The panels and whether each is shown; adds a panel, or shows, hides or removes one. The panel the server runs in is not closed, and Nav2's Selector and Docking panels are not removed, since destroying them crashes RViz |
 | `read_config` | The configuration as it is, or a `.rviz` file's contents |
 | `save_config`, `load_config` | Write or load a `.rviz` file. The person at RViz is asked **when something could be lost** |

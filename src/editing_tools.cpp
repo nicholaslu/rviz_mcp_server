@@ -1020,6 +1020,26 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
     [s, history](const Json & arguments) {return editToolbar(*s, *history, arguments);});
 
   add(
+    registry, "set_paused", "Pause or resume",
+    "As the Time panel's Pause, or resume. It does not freeze the picture: the TF and Axes "
+    "displays stand still, but new messages are still shown, and some, such as markers, go on "
+    "moving with TF.",
+    objectSchema(Json{{"paused", Json{{"type", "boolean"}}}}, {"paused"}),
+    false,
+    [s](const Json & arguments) {
+      const Json paused = arguments.value("paused", Json());
+      if (!paused.is_boolean()) {
+        return ToolResult::error("'paused' must be true or false.");
+      }
+      s->setPaused(paused.get<bool>());
+      Json result{{"paused", s->paused()}};
+      if (result["paused"] == true) {
+        result["note"] = "Not the whole picture stands still: new messages are still shown.";
+      }
+      return ToolResult::json(result);
+    });
+
+  add(
     registry, "list_panels", "List panels",
     "RViz's panels, whether each is shown, and the classes that can be added. The windows of "
     "Image and Camera displays are not among them; set_display_enabled shows those.",

@@ -27,6 +27,7 @@
 #include "rviz_common/config.hpp"
 #include "rviz_common/display.hpp"
 #include "rviz_common/display_context.hpp"
+#include "rviz_common/frame_manager_iface.hpp"
 #include "rviz_common/display_group.hpp"
 #include "rviz_common/factory/pluginlib_factory.hpp"
 #include "rviz_common/ros_integration/ros_node_abstraction_iface.hpp"
@@ -264,6 +265,17 @@ public:
   void removeTool(size_t index) override
   {
     context_->getToolManager()->removeTool(static_cast<int>(index));
+  }
+
+  bool paused() override
+  {
+    return context_->getFrameManager()->getPause();
+  }
+
+  void setPaused(bool paused) override
+  {
+    pressContextPause(context_, paused);
+    context_->getFrameManager()->setPause(paused);
   }
 
   std::optional<std::vector<PanelEntry>> panels() override

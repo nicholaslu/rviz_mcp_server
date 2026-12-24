@@ -311,6 +311,9 @@ public:
     toolbar.erase(toolbar.begin() + static_cast<std::ptrdiff_t>(index));
   }
   std::vector<FakeTool> toolbar;
+  bool paused() override {return is_paused;}
+  void setPaused(bool paused) override {is_paused = paused;}
+  bool is_paused = false;
   std::optional<std::vector<PanelEntry>> panels() override
   {
     if (!has_panels) {
@@ -1427,6 +1430,15 @@ TEST_F(EditingToolsTest, OnlyShowsAndClosesPanelsThatAreAFixedSet)
   scene.has_panels = false;
   EXPECT_TRUE(call("list_panels").is_error);
   EXPECT_TRUE(edit("show", "Views").is_error);
+}
+
+TEST_F(EditingToolsTest, PausesAndResumes)
+{
+  EXPECT_EQ(true, call("set_paused", Json{{"paused", true}}).structured["paused"]);
+  EXPECT_TRUE(scene.is_paused);
+  EXPECT_EQ(false, call("set_paused", Json{{"paused", false}}).structured["paused"]);
+  EXPECT_TRUE(call("set_paused", Json{{"paused", "yes"}}).is_error);
+  EXPECT_EQ(0, scene.changes);
 }
 
 TEST_F(EditingToolsTest, KeepsAPanelWhoseRemovalEndsRViz)

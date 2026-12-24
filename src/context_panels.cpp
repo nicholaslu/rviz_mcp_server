@@ -25,6 +25,7 @@
 #include <QList>  // NOLINT
 #include <QMenu>  // NOLINT
 #include <QMenuBar>  // NOLINT
+#include <QPushButton>  // NOLINT
 #include <QString>  // NOLINT
 
 #include "rviz_common/display_context.hpp"
@@ -61,6 +62,8 @@ bool removeContextPanel(rviz_common::DisplayContext *, const std::string &, std:
 {
   return false;
 }
+
+void pressContextPause(rviz_common::DisplayContext *, bool) {}
 
 #else
 
@@ -209,6 +212,24 @@ bool removeContextPanel(
   }
   action->trigger();
   return true;
+}
+
+void pressContextPause(rviz_common::DisplayContext * context, bool paused)
+{
+  auto * frame = frameOf(context);
+  if (!frame) {
+    return;
+  }
+  for (auto * panel : frame->findChildren<rviz_common::Panel *>()) {
+    if (panel->getClassId() != "rviz_common/Time") {
+      continue;
+    }
+    for (auto * button : panel->findChildren<QPushButton *>()) {
+      if (button->isCheckable() && button->text() == "Pause") {
+        button->setChecked(paused);
+      }
+    }
+  }
 }
 
 #endif

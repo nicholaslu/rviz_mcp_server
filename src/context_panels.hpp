@@ -42,6 +42,10 @@ bool setContextPanelVisible(
 bool removeContextPanel(
   rviz_common::DisplayContext * context, const std::string & name, std::string * error);
 
+/// Sets the Time panel's Pause button, where there is one, so that it shows
+/// what is so. It does not take the place of pausing.
+void pressContextPause(rviz_common::DisplayContext * context, bool paused);
+
 }  // namespace rviz_mcp_server
 
 #endif  // CONTEXT_PANELS_HPP_

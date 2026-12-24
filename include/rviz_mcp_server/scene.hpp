@@ -164,6 +164,10 @@ public:
   virtual bool addTool(const std::string & class_id, std::string * error) = 0;
   virtual void removeTool(size_t index) = 0;
 
+  virtual bool paused() = 0;
+  /// As the Time panel's Pause: ROS time and TF stand still.
+  virtual void setPaused(bool paused) = 0;
+
   /// Nothing where this program's panels cannot be managed.
   virtual std::optional<std::vector<PanelEntry>> panels() = 0;
   /// The classes a panel can be made of; none where the panels are a fixed set

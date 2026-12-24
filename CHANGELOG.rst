@@ -19,6 +19,8 @@ Forthcoming
 * New tool ``edit_toolbar``; ``list_tools`` gives each tool's settings, and
   ``set_property`` changes them.
 * New tools ``list_panels`` and ``edit_panels``.
+* New tool ``set_paused``, and ``get_global_options`` says whether RViz is
+  paused.
 
 0.1.0 (2026-12-24)
 ------------------
