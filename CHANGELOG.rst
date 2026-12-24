@@ -16,6 +16,8 @@ Forthcoming
 * ``capture_view`` can capture an Image or Camera display's window.
 * New tool ``pick`` reads the 3D point and the objects at a place in the view.
 * New tool ``edit_saved_view``, and ``set_view`` can switch to a saved view.
+* New tool ``edit_toolbar``; ``list_tools`` gives each tool's settings, and
+  ``set_property`` changes them.
 
 0.1.0 (2026-12-24)
 ------------------

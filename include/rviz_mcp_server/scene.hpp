@@ -140,6 +140,13 @@ public:
 
   virtual std::vector<ToolEntry> tools() = 0;
   virtual void setCurrentTool(size_t index) = 0;
+  /// Every class of tool there is, whether it is on the toolbar or not.
+  virtual std::vector<std::string> toolClasses() = 0;
+  /// The settings the Tool Properties panel shows for one.
+  virtual rviz_common::properties::Property * toolProperties(size_t index) = 0;
+  /// As the toolbar's + and -. False, with the reason, if it will not load.
+  virtual bool addTool(const std::string & class_id, std::string * error) = 0;
+  virtual void removeTool(size_t index) = 0;
 
   /// The configuration as RViz has it now, in the .rviz file format.
   virtual std::string configText() = 0;

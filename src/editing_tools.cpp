@@ -59,6 +59,7 @@ namespace rviz_mcp_server
 namespace properties = rviz_common::properties;
 using detail::add;
 using detail::briefPropertyJson;
+using detail::toolIndex;
 using detail::changed;
 using detail::joined;
 using detail::needs;
@@ -110,6 +111,45 @@ std::optional<std::string> resolveClass(
   }
   if (matches.size() == 1) {
     return matches.front();
+  }
+  return std::nullopt;
+}
+
+std::optional<size_t> toolIndex(Scene & scene, const Json & wanted, ToolResult * failure)
+{
+  const auto tools = scene.tools();
+  if (wanted.is_number_integer()) {
+    const auto place = wanted.get<int64_t>();
+    if (place >= 1 && place <= static_cast<int64_t>(tools.size())) {
+      return static_cast<size_t>(place - 1);
+    }
+  }
+  std::vector<std::string> names;
+  std::vector<std::string> places;
+  std::optional<size_t> found;
+  for (size_t i = 0; i < tools.size(); ++i) {
+    const std::string & id = tools[i].class_id;
+    names.push_back(tools[i].name);
+    if (wanted.is_string() &&
+      (tools[i].name == wanted || id == wanted || id.substr(id.rfind('/') + 1) == wanted))
+    {
+      found = i;
+      places.push_back(std::to_string(i + 1));
+    }
+  }
+  if (places.size() == 1) {
+    return found;
+  }
+  if (places.size() > 1) {
+    std::string listed = places.front();
+    for (size_t i = 1; i < places.size(); ++i) {
+      listed += ", " + places[i];
+    }
+    *failure = ToolResult::error(
+      "Several tools are " + wanted.dump() + "; give one's number: " + listed + ".");
+  } else {
+    *failure = ToolResult::error(
+      "No tool " + wanted.dump() + ". The tools are:" + joined(names));
   }
   return std::nullopt;
 }
@@ -265,6 +305,93 @@ bool numbers(const Json & value, const std::vector<const char *> & keys, std::ve
     out->push_back(found->get<float>());
   }
   return true;
+}
+
+/// A tool's settings by name, as set_property takes them.
+Json toolSettings(Scene & scene, size_t index)
+{
+  Json settings = Json::object();
+  if (Property * held = scene.toolProperties(index)) {
+    for (int i = 0; i < held->numChildren(); ++i) {
+      settings[held->childAt(i)->getName().toStdString()] = propertyValues(held->childAt(i));
+    }
+  }
+  return settings;
+}
+
+/// The classes that can be added: RViz's + offers none that is there already.
+std::vector<std::string> addableTools(Scene & scene)
+{
+  auto classes = scene.toolClasses();
+  for (const auto & tool : scene.tools()) {
+    classes.erase(std::remove(classes.begin(), classes.end(), tool.class_id), classes.end());
+  }
+  return classes;
+}
+
+Json toolsJson(Scene & scene)
+{
+  Json listed = Json::array();
+  const auto tools = scene.tools();
+  for (size_t i = 0; i < tools.size(); ++i) {
+    Json entry{{"name", tools[i].name}, {"class_id", tools[i].class_id},
+      {"current", tools[i].current}};
+    const Json settings = toolSettings(scene, i);
+    if (!settings.empty()) {
+      entry["settings"] = settings;
+    }
+    listed.push_back(std::move(entry));
+  }
+  return Json{{"tools", std::move(listed)}, {"addable", addableTools(scene)}};
+}
+
+ToolResult editToolbar(Scene & scene, EditHistory & history, const Json & arguments)
+{
+  const Json action = arguments.value("action", Json());
+  if (action != "add" && action != "remove") {
+    return ToolResult::error("'action' must be add or remove.");
+  }
+  if (!arguments.contains("tool")) {
+    return ToolResult::error("Say in 'tool' which.");
+  }
+  if (action == "remove") {
+    ToolResult failure;
+    const auto index = toolIndex(scene, arguments["tool"], &failure);
+    if (!index) {
+      return failure;
+    }
+    const std::string name = scene.tools()[*index].name;
+    scene.removeTool(*index);
+    changed(scene, history);
+    return ToolResult::json(Json{{"removed", name}});
+  }
+  const auto wanted = stringArgument(arguments, "tool");
+  if (!wanted) {
+    return needs("tool");
+  }
+  const auto class_id = resolveClass(*wanted, scene.toolClasses());
+  if (!class_id) {
+    return ToolResult::error(
+      "No tool class '" + *wanted + "'. Those that can be added are:" +
+      joined(addableTools(scene)));
+  }
+  for (const auto & tool : scene.tools()) {
+    if (tool.class_id == *class_id) {
+      return ToolResult::error("The toolbar has it already, as '" + tool.name + "'.");
+    }
+  }
+  std::string error;
+  if (!scene.addTool(*class_id, &error)) {
+    return ToolResult::error("Could not add " + *class_id + ": " + error);
+  }
+  changed(scene, history);
+  const auto tools = scene.tools();
+  Json result{{"added", tools.back().name}, {"class_id", *class_id}};
+  const Json settings = toolSettings(scene, tools.size() - 1);
+  if (!settings.empty()) {
+    result["settings"] = settings;
+  }
+  return ToolResult::json(result);
 }
 
 Json viewJson(Scene & scene)
@@ -697,16 +824,10 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "list_tools", "List tools",
-    "RViz's toolbar tools and which is current.",
+    "RViz's toolbar tools in order, which is current, the settings of each, and the classes "
+    "that can be added.",
     objectSchema(Json::object()), true,
-    [s](const Json &) {
-      Json tools = Json::array();
-      for (const auto & tool : s->tools()) {
-        tools.push_back(
-          Json{{"name", tool.name}, {"class_id", tool.class_id}, {"current", tool.current}});
-      }
-      return ToolResult::json(Json{{"tools", std::move(tools)}});
-    });
+    [s](const Json &) {return ToolResult::json(toolsJson(*s));});
 
   add(
     registry, "set_current_tool", "Choose the current tool",
@@ -714,28 +835,36 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
     "Estimate or Publish Point the user's next click in the view is sent to the robot, so tell "
     "them first.",
     objectSchema(
-      Json{{"tool", Json{{"type", "string"}, {"description", "Name or class from list_tools."}}}},
+      Json{{"tool", Json{{"type", Json::array({"string", "integer"})},
+          {"description", "Name or class from list_tools, or number from 1."}}}},
       {"tool"}),
     false,
     [s](const Json & arguments) {
-      const auto wanted = stringArgument(arguments, "tool");
-      if (!wanted) {
-        return needs("tool");
+      if (!arguments.contains("tool")) {
+        return ToolResult::error("Say in 'tool' which.");
       }
-      const auto tools = s->tools();
-      std::vector<std::string> names;
-      for (size_t i = 0; i < tools.size(); ++i) {
-        const std::string & id = tools[i].class_id;
-        if (tools[i].name == *wanted || id == *wanted ||
-        id.substr(id.rfind('/') + 1) == *wanted)
-        {
-          s->setCurrentTool(i);
-          return ToolResult::json(Json{{"current", tools[i].name}, {"class_id", id}});
-        }
-        names.push_back(tools[i].name);
+      ToolResult failure;
+      const auto index = toolIndex(*s, arguments["tool"], &failure);
+      if (!index) {
+        return failure;
       }
-      return ToolResult::error("No tool '" + *wanted + "'. The tools are:" + joined(names));
+      s->setCurrentTool(*index);
+      const auto tool = s->tools()[*index];
+      return ToolResult::json(Json{{"current", tool.name}, {"class_id", tool.class_id}});
     });
+
+  add(
+    registry, "edit_toolbar", "Edit the toolbar",
+    "Add a tool to the toolbar by class, or remove one, as the toolbar's + and - do. "
+    "set_property changes a tool's settings.",
+    objectSchema(
+      Json{{"action", Json{{"type", "string"}, {"enum", Json::array({"add", "remove"})}}},
+        {"tool", Json{{"type", Json::array({"string", "integer"})},
+            {"description",
+              "With add, the class; with remove, a name, class or number from list_tools."}}}},
+      {"action", "tool"}),
+    false,
+    [s, history](const Json & arguments) {return editToolbar(*s, *history, arguments);});
 
   add(
     registry, "read_config", "Read a configuration",

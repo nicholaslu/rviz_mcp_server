@@ -40,6 +40,7 @@ using detail::joined;
 using detail::needs;
 using detail::objectSchema;
 using detail::resolveClass;
+using detail::toolIndex;
 using detail::setBelow;
 using detail::setSeveral;
 using detail::stringArgument;
@@ -470,8 +471,12 @@ ToolResult addDisplay(Scene & scene, EditHistory & history, const Json & argumen
 
 ToolResult setProperty(Scene & scene, EditHistory & history, const Json & arguments)
 {
+  const bool of_tool = arguments.contains("tool");
+  if (of_tool == arguments.contains("display")) {
+    return ToolResult::error("Give 'display' or 'tool', one of them.");
+  }
   const auto wanted = stringArgument(arguments, "display");
-  if (!wanted) {
+  if (!of_tool && !wanted) {
     return needs("display");
   }
   const bool several = arguments.contains("properties");
@@ -490,8 +495,16 @@ ToolResult setProperty(Scene & scene, EditHistory & history, const Json & argume
   }
 
   Property * target = nullptr;
-  std::string where = *wanted;
-  if (*wanted == kGlobalOptions) {
+  std::string where = wanted.value_or("");
+  if (of_tool) {
+    ToolResult failure;
+    const auto index = toolIndex(scene, arguments["tool"], &failure);
+    if (!index) {
+      return failure;
+    }
+    target = scene.toolProperties(*index);
+    where = scene.tools()[*index].name;
+  } else if (*wanted == kGlobalOptions) {
     target = scene.root()->subProp(kGlobalOptions);
   } else {
     const FoundDisplay found = findOne(scene.root(), *wanted);
@@ -774,16 +787,19 @@ void registerDisplayTools(
 
   add(
     registry, "set_property", "Set properties",
-    "Change settings of a display or of 'Global Options': one as 'property' and 'value', or "
-    "several as 'properties'. get_display shows each one's type and value. Nested ones are "
+    "Change settings of a display, of 'Global Options' or of a toolbar 'tool': one as "
+    "'property' and 'value', or several as 'properties'. get_display shows each one's type and "
+    "value, list_tools a tool's. Nested ones are "
     "'Parent/Child', such as 'Topic/Reliability Policy'. A color is 'r; g; b', a vector "
     "{x, y, z}. A new topic makes RViz subscribe.",
     objectSchema(
-      Json{{"display", displaySchema()}, {"property", Json{{"type", "string"}}},
+      Json{{"display", displaySchema()},
+        {"tool", Json{{"type", Json::array({"string", "integer"})},
+            {"description", "A tool from list_tools, instead of a display."}}},
+        {"property", Json{{"type", "string"}}},
         {"value", Json{{"description", "Of the property's type."}}},
         {"properties", Json{{"type", "object"},
-            {"description", "Names and values, as {\"Alpha\": 0.5}."}}}},
-      {"display"}),
+            {"description", "Names and values, as {\"Alpha\": 0.5}."}}}}),
     false,
     [s, history](const Json & arguments) {return setProperty(*s, *history, arguments);});
 }

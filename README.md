@@ -142,7 +142,8 @@ others read RViz or change what it shows.
 | `reset` | Clears what one display has received, or without a `display`, as RViz's Reset button: all displays, TF and the time |
 | `get_view`, `set_view` | The view type, camera settings and saved views; change the type and the settings |
 | `edit_saved_view` | Keeps the current view under a name, as the Views panel's Save, or renames or removes a saved view; `set_view` switches to one with `saved` |
-| `list_tools`, `set_current_tool` | The tools, and which is current. A tool acts only when the person clicks in the view |
+| `list_tools`, `set_current_tool` | The tools with their settings, which is current, and the classes that can be added. A tool acts only when the person clicks in the view |
+| `edit_toolbar` | Adds or removes a tool, as the toolbar's + and -; `set_property` with `tool` changes its settings, such as the topic `publish_goal_pose` sends to |
 | `read_config` | The configuration as it is, or a `.rviz` file's contents |
 | `save_config`, `load_config` | Write or load a `.rviz` file. The person at RViz is asked **when something could be lost** |
 | `publish_goal_pose` | As 2D Goal Pose: `x`, `y`, `yaw` (radians) in `frame`. Asks |

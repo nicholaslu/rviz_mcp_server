@@ -174,6 +174,8 @@ public:
   {
     orbit = makeView("test/Orbit");
     view_class = "test/Orbit";
+    putTool("Move Camera", "test/MoveCamera");
+    putTool("2D Goal Pose", "test/SetGoal");
   }
 
   std::unique_ptr<properties::Property> makeView(const std::string & class_id)
@@ -264,12 +266,51 @@ public:
   ScenePick picks;
   std::array<int, 4> picked_at{};
   bool asked_point = false;
+  struct FakeTool
+  {
+    std::string name;
+    std::string class_id;
+    std::unique_ptr<properties::Property> settings = std::make_unique<properties::Property>();
+  };
+  void putTool(const std::string & name, const std::string & class_id)
+  {
+    toolbar.push_back({name, class_id});
+    if (class_id == "test/SetGoal") {
+      new properties::StringProperty(
+        "Topic", "/goal_pose", "Where goals go.", toolbar.back().settings.get());
+    }
+  }
   std::vector<ToolEntry> tools() override
   {
-    return {{"Move Camera", "test/MoveCamera", current_tool == 0},
-      {"2D Goal Pose", "test/SetGoal", current_tool == 1}};
+    std::vector<ToolEntry> entries;
+    for (size_t i = 0; i < toolbar.size(); ++i) {
+      entries.push_back({toolbar[i].name, toolbar[i].class_id, current_tool == i});
+    }
+    return entries;
   }
   void setCurrentTool(size_t index) override {current_tool = index;}
+  std::vector<std::string> toolClasses() override
+  {
+    return {"test/MoveCamera", "test/SetGoal", "test/Measure", "test/Broken"};
+  }
+  properties::Property * toolProperties(size_t index) override
+  {
+    return toolbar.at(index).settings.get();
+  }
+  bool addTool(const std::string & class_id, std::string * error) override
+  {
+    if (class_id == "test/Broken") {
+      *error = "the library is missing";
+      return false;
+    }
+    putTool(class_id.substr(class_id.find('/') + 1), class_id);
+    return true;
+  }
+  void removeTool(size_t index) override
+  {
+    toolbar.erase(toolbar.begin() + static_cast<std::ptrdiff_t>(index));
+  }
+  std::vector<FakeTool> toolbar;
   std::string configText() override {return "Visualization Manager:\n  now: true\n";}
   std::string currentFile() override {return "/tmp/open.rviz";}
   std::optional<bool> unsaved() override {return unsaved_changes;}
@@ -1214,6 +1255,70 @@ TEST_F(EditingToolsTest, RefusesAViewItCannotTellOrANameThatIsTaken)
 
   EXPECT_FALSE(edit({{"action", "remove"}, {"view", 3}}).is_error);
   EXPECT_EQ((std::vector<std::string>{"Home", "Twin"}), scene.saved);
+}
+
+TEST_F(EditingToolsTest, ShowsAndSetsAToolsSettings)
+{
+  const auto listed = call("list_tools").structured;
+  EXPECT_EQ("/goal_pose", listed["tools"][1]["settings"]["Topic"]);
+  EXPECT_FALSE(listed["tools"][0].contains("settings"));
+  EXPECT_EQ(Json::array({"test/Measure", "test/Broken"}), listed["addable"]);
+
+  const auto set = call(
+    "set_property", Json{{"tool", "SetGoal"}, {"property", "Topic"}, {"value", "/goal_test"}});
+  ASSERT_FALSE(set.is_error) << text(set);
+  EXPECT_EQ("2D Goal Pose", set.structured["target"]);
+  EXPECT_EQ("/goal_test", call("list_tools").structured["tools"][1]["settings"]["Topic"]);
+  EXPECT_FALSE(
+    call(
+      "set_property",
+      Json{{"tool", 2}, {"properties", Json{{"Topic", "/goal_two"}}}}).is_error);
+  EXPECT_EQ(2, scene.changes);
+
+  EXPECT_TRUE(
+    call("set_property", Json{{"tool", "Ruler"}, {"property", "Topic"}, {"value", "/x"}})
+    .is_error);
+  EXPECT_TRUE(
+    call(
+      "set_property",
+      Json{{"tool", "SetGoal"}, {"display", "Cloud"}, {"property", "Topic"}, {"value", "/x"}})
+    .is_error);
+  EXPECT_TRUE(call("set_property", Json{{"property", "Topic"}, {"value", "/x"}}).is_error);
+  EXPECT_EQ(2, scene.changes);
+}
+
+TEST_F(EditingToolsTest, AddsAndRemovesToolbarTools)
+{
+  auto edit = [this](const char * action, const Json & tool) {
+      return call("edit_toolbar", Json{{"action", action}, {"tool", tool}});
+    };
+  auto result = edit("add", "Measure");
+  ASSERT_FALSE(result.is_error) << text(result);
+  EXPECT_EQ("test/Measure", result.structured["class_id"]);
+
+  const auto twice = edit("add", "test/SetGoal");
+  EXPECT_TRUE(twice.is_error);
+  EXPECT_NE(std::string::npos, text(twice).find("2D Goal Pose"));
+  EXPECT_TRUE(edit("add", "test/Broken").is_error);
+  EXPECT_TRUE(edit("add", "test/Nothing").is_error);
+  EXPECT_TRUE(edit("drop", "Measure").is_error);
+  EXPECT_EQ(3u, scene.toolbar.size());
+  EXPECT_EQ(1, scene.changes);
+
+  result = edit("remove", 3);
+  EXPECT_EQ("Measure", result.structured["removed"]);
+  EXPECT_EQ(2u, scene.toolbar.size());
+  EXPECT_EQ(2, scene.changes);
+}
+
+TEST_F(EditingToolsTest, TellsTwoToolsOfAKindApartByNumber)
+{
+  scene.putTool("2D Goal Pose", "test/SetGoal");  // as a hand-written file may have it
+  const auto either = call("edit_toolbar", Json{{"action", "remove"}, {"tool", "SetGoal"}});
+  EXPECT_TRUE(either.is_error);
+  EXPECT_NE(std::string::npos, text(either).find("2, 3"));
+  EXPECT_FALSE(call("edit_toolbar", Json{{"action", "remove"}, {"tool", 3}}).is_error);
+  EXPECT_EQ(2u, scene.toolbar.size());
 }
 
 }  // namespace

@@ -230,6 +230,40 @@ public:
     manager->setCurrentTool(manager->getTool(static_cast<int>(index)));
   }
 
+  std::vector<std::string> toolClasses() override
+  {
+    std::vector<std::string> classes;
+    for (const auto & plugin : context_->getToolManager()->getFactory()->getDeclaredPlugins()) {
+      classes.push_back(plugin.id.toStdString());
+    }
+    return classes;
+  }
+
+  rviz_common::properties::Property * toolProperties(size_t index) override
+  {
+    return context_->getToolManager()->getTool(static_cast<int>(index))->getPropertyContainer();
+  }
+
+  bool addTool(const std::string & class_id, std::string * error) override
+  {
+    auto * manager = context_->getToolManager();
+    const QString id = QString::fromStdString(class_id);
+    // ToolManager puts a failed tool on the toolbar for one that will not load.
+    QString problem;
+    std::unique_ptr<rviz_common::Tool> trial(manager->getFactory()->make(id, &problem));
+    if (!trial) {
+      return fail(error, problem.toStdString());
+    }
+    trial.reset();
+    manager->addTool(id);
+    return true;
+  }
+
+  void removeTool(size_t index) override
+  {
+    context_->getToolManager()->removeTool(static_cast<int>(index));
+  }
+
   std::string configText() override
   {
     rviz_common::Config config;

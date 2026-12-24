@@ -215,12 +215,13 @@ private:
     }
     if (count == 0) {
       *why = std::string("RViz's toolbar has no ") + nameOf(kind) +
-        " tool, so there is no topic to publish to. Ask the person to add it.";
+        " tool, so there is no topic to publish to. edit_toolbar adds one.";
       return nullptr;
     }
     if (count > 1) {
       *why = std::string("RViz's toolbar has ") + std::to_string(count) + " " + nameOf(kind) +
-        " tools, and it is not clear which topic is meant. Ask the person to keep one.";
+        " tools, and it is not clear which topic is meant. list_tools shows their topics; "
+        "edit_toolbar removes one.";
       return nullptr;
     }
     const bool usable = kind == PublishKind::point ?

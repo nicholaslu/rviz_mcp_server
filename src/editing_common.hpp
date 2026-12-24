@@ -49,6 +49,10 @@ ToolResult needs(const char * key);
 std::optional<std::string> resolveClass(
   const std::string & wanted, const std::vector<std::string> & classes);
 
+/// The toolbar tool a call names, by name or class, or by its place in
+/// list_tools counted from 1.
+std::optional<size_t> toolIndex(Scene & scene, const Json & wanted, ToolResult * failure);
+
 /// The names of a property's children, the ones set_property can name.
 std::vector<std::string> childNames(rviz_common::properties::Property * property);
 
