@@ -102,9 +102,13 @@ public:
   /// at once; the item acts just after.
   virtual bool choose(const MarkerInfo & which, const std::vector<std::string> & item) = 0;
 
-  /// Draw where markers would go, until the function returned is called.
+  /// Draw where markers would go, each a frame and a pose in it, until the
+  /// function returned is called, which may be after this is gone.
   virtual std::function<void()> showTargets(
     const std::vector<std::pair<std::string, MarkerPose>> & targets) = 0;
+
+  /// Let go and take away what is drawn, for when the server stops.
+  virtual void reset() = 0;
 };
 
 /// The Markers of a running RViz. `context` must outlive it.

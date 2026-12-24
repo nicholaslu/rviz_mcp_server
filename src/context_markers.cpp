@@ -353,24 +353,33 @@ public:
   std::function<void()> showTargets(
     const std::vector<std::pair<std::string, MarkerPose>> & targets) override
   {
-    std::vector<std::shared_ptr<rviz_rendering::Axes>> drawn;
+    drawn_ = std::make_shared<std::vector<std::unique_ptr<rviz_rendering::Axes>>>();
     for (const auto & target : targets) {
       MarkerPose pose = target.second;
       std::string why;
       if (!transform(target.first, context_->getFixedFrame().toStdString(), &pose, &why)) {
         continue;
       }
-      auto axes = std::make_shared<rviz_rendering::Axes>(
+      auto axes = std::make_unique<rviz_rendering::Axes>(
         context_->getSceneManager(), nullptr, 0.2f, 0.02f);
       axes->setPosition(positionOf(pose));
       axes->setOrientation(orientationOf(pose));
-      drawn.push_back(std::move(axes));
+      drawn_->push_back(std::move(axes));
     }
     context_->queueRender();
-    return [context = context_, drawn]() mutable {
-             drawn.clear();
-             context->queueRender();
+    // Holds none of it: the question may be over only after all this is gone.
+    return [context = context_, kept = std::weak_ptr(drawn_)] {
+             if (auto drawn = kept.lock()) {
+               drawn->clear();
+               context->queueRender();
+             }
            };
+  }
+
+  void reset() override
+  {
+    release();
+    drawn_.reset();
   }
 
 private:
@@ -490,6 +499,7 @@ private:
   rviz_common::DisplayContext * context_;
   QPointer<InteractiveMarker> held_;
   std::string held_by_;
+  std::shared_ptr<std::vector<std::unique_ptr<rviz_rendering::Axes>>> drawn_;
 };
 
 }  // namespace

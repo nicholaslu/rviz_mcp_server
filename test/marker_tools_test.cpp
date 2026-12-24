@@ -145,6 +145,7 @@ public:
   {
     return [] {};
   }
+  void reset() override {}
 
   std::vector<MarkerInfo> all;
 };

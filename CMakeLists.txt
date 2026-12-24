@@ -94,6 +94,7 @@ if(RVIZ_MCP_WITH_RVIZ)
     src/control_tools.cpp
     src/display_tools.cpp
     src/marker_tools.cpp
+    src/operate_tool.cpp
     src/pick_tool.cpp
     src/editing_tools.cpp
     src/manifest_types.cpp
@@ -267,6 +268,11 @@ if(BUILD_TESTING)
     ament_add_gtest(marker_tools_test test/marker_tools_test.cpp)
     if(TARGET marker_tools_test)
       target_link_libraries(marker_tools_test rviz_mcp_tools)
+    endif()
+
+    ament_add_gtest(operate_tool_test test/operate_tool_test.cpp)
+    if(TARGET operate_tool_test)
+      target_link_libraries(operate_tool_test rviz_mcp_tools)
     endif()
 
     ament_add_gtest(publish_tools_test test/publish_tools_test.cpp)

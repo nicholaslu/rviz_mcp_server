@@ -20,6 +20,7 @@
 
 #include "rviz_mcp_server/network_address.hpp"
 #include "rviz_mcp_server/editing_tools.hpp"
+#include "rviz_mcp_server/operate.hpp"
 #include "rviz_mcp_server/rviz_tools.hpp"
 #include "rviz_mcp_server/token.hpp"
 
@@ -89,6 +90,7 @@ bool McpHost::start(const Options & options, std::string * error)
     }
     markers_ = makeContextMarkers(context_);
     registerMarkerTools(tools_, *markers_);
+    registerOperateTool(tools_, controls_.get(), *markers_);
     publishing_ = makeContextPublishScene(context_);
     registerPublishTools(tools_, publishing_);
     registerSkipConfirmationsTool(tools_, policy_);
@@ -145,6 +147,9 @@ void McpHost::stop()
   if (policy_->skip) {
     policy_->skip = false;
     recordSwitch("RViz, as the server stopped", false);
+  }
+  if (markers_) {
+    markers_->reset();  // one may be held, in the middle of a drag
   }
   if (publishing_) {
     publishing_->hide();  // the mark of a question that was still open
