@@ -21,6 +21,7 @@
 
 #include <QString>  // NOLINT: cpplint cannot handle the include order here
 
+#include "rviz_common/config.hpp"
 #include "rviz_common/display.hpp"
 #include "rviz_common/display_group.hpp"
 #include "rviz_common/properties/property.hpp"
@@ -300,20 +301,32 @@ bool giveTopic(Display * display, const std::string & topic, const Choice & choi
 
 ToolResult addDisplay(Scene & scene, EditHistory & history, const Json & arguments)
 {
-  for (const char * key : {"class_id", "topic", "name"}) {
+  for (const char * key : {"class_id", "topic", "name", "copy_of"}) {
     if (arguments.contains(key) && !stringArgument(arguments, key)) {
       return needs(key);
     }
   }
-  const std::string class_id = stringArgument(arguments, "class_id").value_or("");
+  std::string class_id = stringArgument(arguments, "class_id").value_or("");
   std::string topic = stringArgument(arguments, "topic").value_or("");
   if (!topic.empty() && topic.front() != '/') {
     topic.insert(0, "/");
   }
-  if (class_id.empty() && topic.empty()) {
-    return ToolResult::error("Give 'class_id', 'topic', or both.");
+  Display * source = nullptr;
+  if (const auto original = stringArgument(arguments, "copy_of")) {
+    if (!class_id.empty()) {
+      return ToolResult::error("A copy is of the class it copies; leave 'class_id' out.");
+    }
+    const FoundDisplay found = findOne(scene.root(), *original);
+    if (!found.display) {
+      return found.failure;
+    }
+    source = found.display;
+    class_id = source->getClassId().toStdString();
+  } else if (class_id.empty() && topic.empty()) {
+    return ToolResult::error("Give 'class_id', 'topic' or 'copy_of'.");
   }
-  const Json enabled = arguments.value("enabled", Json(true));
+  // A copy is on or off as its original is, unless said otherwise.
+  const Json enabled = arguments.value("enabled", Json(source ? source->getBool() : true));
   if (!enabled.is_boolean()) {
     return ToolResult::error("'enabled' must be true or false.");
   }
@@ -325,9 +338,18 @@ ToolResult addDisplay(Scene & scene, EditHistory & history, const Json & argumen
   if (!into.is_string()) {
     return ToolResult::error("'group' must be the name or path of a group.");
   }
-  const FoundGroup group = findGroup(scene.root(), into.get<std::string>());
+  FoundGroup group = findGroup(scene.root(), into.get<std::string>());
   if (!group.group) {
     return group.failure;
+  }
+  // A copy goes beside its original.
+  if (source && !arguments.contains("group")) {
+    for (const auto & entry : collectDisplays(scene.root())) {
+      if (entry.display == source->getParent()) {
+        group.group = qobject_cast<DisplayGroup *>(entry.display);
+        group.path = entry.path;
+      }
+    }
   }
   const Choice choice = chooseClass(scene, class_id, topic);
   if (choice.failure) {
@@ -335,7 +357,14 @@ ToolResult addDisplay(Scene & scene, EditHistory & history, const Json & argumen
   }
   const std::string name = unusedName(
     scene.root(), stringArgument(arguments, "name").value_or(
-      choice.class_id.substr(choice.class_id.rfind('/') + 1)));
+      source ? source->getNameStd() : choice.class_id.substr(choice.class_id.rfind('/') + 1)));
+  rviz_common::Config settings;
+  if (source) {
+    // Taken before anything is added, so that a group copied into itself holds
+    // what it held, not the copy too.
+    source->save(settings);
+    settings.mapSetValue("Enabled", false);
+  }
 
   std::string error;
   Display * display = scene.makeDisplay(choice.class_id, &error);
@@ -344,6 +373,9 @@ ToolResult addDisplay(Scene & scene, EditHistory & history, const Json & argumen
   }
   group.group->addDisplay(display);
   scene.initializeDisplay(display);
+  if (source) {
+    display->load(settings);
+  }
   display->setName(QString::fromStdString(name));
   const std::string path = group.path.empty() ? name : group.path + "/" + name;
 
@@ -550,13 +582,15 @@ void registerDisplayTools(
 
   add(
     registry, "add_display", "Add a display",
-    "Add a display, enabled by default. With 'topic' alone, its class is the one that shows the "
-    "topic's message type. 'properties' sets others at once, as in {\"Size (m)\": 0.1}. If "
-    "anything is wrong, nothing is added.",
+    "Add a display, enabled by default, or with 'copy_of' duplicate one with all its settings. "
+    "With 'topic' alone, the class is the one that shows the topic's message type. 'properties' "
+    "sets others at once, as in {\"Size (m)\": 0.1}. If anything is wrong, nothing is added.",
     objectSchema(
       Json{{"class_id", Json{{"type", "string"},
           {"description", "From list_display_classes, such as 'Grid' or 'Group'."}}},
         {"topic", Json{{"type", "string"}, {"description", "ROS topic to show."}}},
+        {"copy_of", Json{{"type", "string"},
+            {"description", "Display to duplicate, in place of 'class_id'."}}},
         {"name", Json{{"type", "string"}}}, {"enabled", Json{{"type", "boolean"}}},
         {"properties", Json{{"type", "object"}}},
         {"group", Json{{"type", "string"}, {"description", "Group to put it in."}}}}),

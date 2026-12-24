@@ -284,6 +284,16 @@ protected:
     return tool->handler(arguments);
   }
 
+  rviz_common::Display * findOneByPath(const std::string & path)
+  {
+    for (const auto & entry : collectDisplays(&scene.group)) {
+      if (entry.path == path) {
+        return entry.display;
+      }
+    }
+    return nullptr;
+  }
+
   static std::string text(const ToolResult & result)
   {
     return result.content[0]["text"].get<std::string>();
@@ -541,6 +551,50 @@ TEST_F(EditingToolsTest, RemovesADisplayAndNamesTheOthersWhenItIsNotThere)
   EXPECT_FALSE(call("remove_display", Json{{"display", "Cloud"}}).is_error);
   EXPECT_EQ(0, scene.group.numDisplays());
   EXPECT_TRUE(watched.isNull());  // destroyed now, without an event loop to do it
+}
+
+TEST_F(EditingToolsTest, CopiesADisplayWithItsSettingsBesideIt)
+{
+  call("add_display", Json{{"class_id", "Group"}, {"name", "G"}});
+  call(
+    "add_display", Json{{"class_id", "Fake"}, {"name", "Scan"}, {"group", "G"},
+      {"properties", Json{{"Color", "9; 8; 7"}, {"Topic", "/cloud"}, {"Topic/Depth", 11}}}});
+
+  const auto copied = call("add_display", Json{{"copy_of", "Scan"}});
+  ASSERT_FALSE(copied.is_error) << text(copied);
+  EXPECT_EQ("G/Scan2", copied.structured["path"]);
+  auto * copy = dynamic_cast<FakeDisplay *>(findOneByPath("G/Scan2"));
+  ASSERT_NE(nullptr, copy);
+  EXPECT_EQ(QColor(9, 8, 7), copy->color->getColor());
+  EXPECT_EQ(11, copy->depth->getInt());
+  EXPECT_EQ("/cloud", copy->topic->getStdString());
+  EXPECT_TRUE(copy->isEnabled());
+
+  // Changed as it is copied, and put elsewhere.
+  const auto other = call(
+    "add_display", Json{{"copy_of", "G/Scan"}, {"topic", "/later"}, {"name", "Other"},
+      {"group", ""}, {"enabled", false}, {"properties", Json{{"Color", "1; 1; 1"}}}});
+  ASSERT_FALSE(other.is_error) << text(other);
+  EXPECT_EQ("Other", other.structured["path"]);
+  EXPECT_EQ("/later", dynamic_cast<FakeDisplay *>(findOneByPath("Other"))->topic->getStdString());
+  EXPECT_FALSE(findOneByPath("Other")->isEnabled());
+
+  // A group is copied with what is in it, even into itself.
+  const auto group = call("add_display", Json{{"copy_of", "G"}, {"group", "G"}});
+  ASSERT_FALSE(group.is_error) << text(group);
+  auto * inner = qobject_cast<rviz_common::DisplayGroup *>(findOneByPath("G/G2"));
+  ASSERT_NE(nullptr, inner);
+  EXPECT_EQ(2, inner->numDisplays());
+  EXPECT_EQ(
+    11, dynamic_cast<FakeDisplay *>(findOneByPath("G/G2/Scan"))->depth->getInt());
+
+  const int count = scene.group.numDisplays();
+  EXPECT_TRUE(call("add_display", Json{{"copy_of", "Nope"}}).is_error);
+  EXPECT_TRUE(call("add_display", Json{{"copy_of", "G/Scan"}, {"class_id", "Fake"}}).is_error);
+  EXPECT_TRUE(
+    call("add_display", Json{{"copy_of", "G/Scan"}, {"properties", Json{{"Nope", 1}}}}).is_error);
+  EXPECT_EQ(count, scene.group.numDisplays());
+  EXPECT_EQ(3, qobject_cast<rviz_common::DisplayGroup *>(findOneByPath("G"))->numDisplays());
 }
 
 TEST_F(EditingToolsTest, RenamesWithoutSharingAName)
