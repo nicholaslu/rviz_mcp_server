@@ -153,9 +153,12 @@ else()
 endif()
 # The build tree uses the same rpath, so that installing does not rewrite it: on macOS
 # the rewrite fails, noisily, on a library installed before, and drowns real errors.
+# The directories of what is linked are kept too on macOS, where the system drops
+# the library path on its way to some programs. On Linux the setup files give
+# that path, and a package with such directories in it is not a clean one.
 set_target_properties(${rviz_mcp_targets} PROPERTIES
   INSTALL_RPATH "${rviz_mcp_rpath}"
-  INSTALL_RPATH_USE_LINK_PATH TRUE
+  INSTALL_RPATH_USE_LINK_PATH "${APPLE}"
   BUILD_WITH_INSTALL_RPATH TRUE
 )
 
