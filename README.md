@@ -17,11 +17,11 @@ servers do, and this one is meant to be used beside them.
 
 **TurtleBot3 with Navigation 2:** send a goal, then cancel it from the panel.
 
-https://github.com/user-attachments/assets/75c38ff6-6df0-42f9-8adc-3890fcde9931
+https://github.com/user-attachments/assets/fb448816-11bd-41e3-9c31-4d8ef59b0397
 
 **Panda arm with MoveIt 2:** raise the gripper 10 cm, planning before executing.
 
-https://github.com/user-attachments/assets/58ca9132-ec74-405e-9dc2-802948dc1c09
+https://github.com/user-attachments/assets/9c225e6a-d620-4188-99aa-4b66fba134c5
 
 Both are simulated and shown at real speed. A script clicks *Allow* here;
 normally you do.
