@@ -65,8 +65,6 @@ TEST(McpHostTest, ServesOnLoopbackAndReportsItself)
   EXPECT_GT(host.port(), 0);
   EXPECT_EQ("http://127.0.0.1:" + std::to_string(host.port()) + "/mcp", host.url());
   EXPECT_EQ("", host.token());
-  EXPECT_EQ(
-    "claude mcp add --transport http rviz " + host.url(), host.claudeCommand());
 
   httplib::Client client("127.0.0.1", host.port());
   const httplib::Headers headers = {
@@ -170,9 +168,9 @@ TEST(McpHostTest, AllowingTheNetworkMakesATokenAndRequiresIt)
 
   const std::string token = host.token();
   EXPECT_EQ(32u, token.size());
-  EXPECT_NE(std::string::npos, host.claudeCommand().find("Authorization: Bearer " + token));
-  // The address another computer would type, so that the command can be pasted
-  // as it stands; the placeholder only where this one has none.
+  EXPECT_EQ(std::string::npos, token.find_first_not_of("0123456789abcdef"));
+  // The address another computer would type, so that it can be pasted as it
+  // stands; the placeholder only where this one has none.
   const std::string where = localNetworkAddress();
   EXPECT_NE(
     std::string::npos,

@@ -112,9 +112,6 @@ public:
   /// Where a client connects.
   std::string url() const;
 
-  /// The command that adds this server to Claude Code, token included.
-  std::string claudeCommand() const;
-
   /// The calls so far, newest first; at most the last few hundred.
   std::vector<CallRecord> calls() const;
 

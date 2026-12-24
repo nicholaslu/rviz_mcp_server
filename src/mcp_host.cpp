@@ -217,18 +217,6 @@ std::string McpHost::url() const
   return "http://" + host + ":" + std::to_string(port()) + "/mcp";
 }
 
-std::string McpHost::claudeCommand() const
-{
-  if (!running()) {
-    return "";
-  }
-  std::string command = "claude mcp add --transport http rviz " + url();
-  if (!token_.empty()) {
-    command += " --header \"Authorization: Bearer " + token_ + "\"";
-  }
-  return command;
-}
-
 std::vector<CallRecord> McpHost::calls() const
 {
   std::lock_guard<std::mutex> lock(mutex_);
