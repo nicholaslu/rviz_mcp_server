@@ -74,6 +74,7 @@ set(rviz_mcp_targets rviz_mcp_core)
 
 if(RVIZ_MCP_WITH_RVIZ)
   find_package(Qt5 REQUIRED COMPONENTS Core Gui)
+  find_package(rclcpp REQUIRED)
   find_package(rviz_common REQUIRED)
   find_package(rviz_default_plugins REQUIRED)
   find_package(rviz_rendering REQUIRED)
@@ -105,6 +106,7 @@ if(RVIZ_MCP_WITH_RVIZ)
     rviz_rendering::rviz_rendering
     tf2::tf2
   )
+  target_link_libraries(rviz_mcp_tools PRIVATE rclcpp::rclcpp)
   list(APPEND rviz_mcp_targets rviz_mcp_tools)
 
   # The panel is a widget, so it is built only where rviz_common has widgets;
@@ -190,6 +192,12 @@ install(
     third_party/nlohmann/LICENSE.MIT
   DESTINATION share/${PROJECT_NAME}
 )
+# Compiled into the libraries, so its licence goes where they go.
+install(
+  FILES third_party/httplib/LICENSE
+  DESTINATION share/${PROJECT_NAME}
+  RENAME LICENSE.cpp-httplib
+)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_copyright REQUIRED)
@@ -263,7 +271,7 @@ if(BUILD_TESTING)
 
   ament_add_gtest(http_listener_test test/http_listener_test.cpp)
   if(TARGET http_listener_test)
-    target_link_libraries(http_listener_test rviz_mcp_core)
+    target_link_libraries(http_listener_test rviz_mcp_core ZLIB::ZLIB)
     target_include_directories(http_listener_test SYSTEM PRIVATE third_party/httplib)
   endif()
 endif()
@@ -277,7 +285,8 @@ ament_export_dependencies(Threads ZLIB)
 ament_export_libraries(${rviz_mcp_targets})
 ament_export_targets(rviz_mcp_server)
 if(RVIZ_MCP_WITH_RVIZ)
-  ament_export_dependencies(ZLIB Qt5 rviz_common rviz_default_plugins rviz_rendering tf2)
+  ament_export_dependencies(
+    ZLIB Qt5 rclcpp rviz_common rviz_default_plugins rviz_rendering tf2)
 endif()
 
 ament_package()

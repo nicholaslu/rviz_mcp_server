@@ -1,4 +1,4 @@
-// Copyright 2026 Open Source Robotics Foundation, Inc.
+// Copyright 2026 Lu Zhiyuan
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 #include <gtest/gtest.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -577,6 +580,53 @@ TEST_F(PublishToolsTest, StoppingTheServerPublishesNothing)
   EXPECT_TRUE(result.get()["isError"].get<bool>());
   question.answer(true);
   EXPECT_EQ(0u, sent());
+}
+
+// The other side of the same check: more on the connection is not a client gone.
+TEST_F(PublishToolsTest, AClientThatSendsAnotherRequestWhileItWaitsIsStillThere)
+{
+  HttpListener listener(*endpoint_, {});
+  std::string error;
+  ASSERT_TRUE(listener.start(&error)) << error;
+
+  auto http = [](const Json & message, const char * connection) {
+      const std::string body = message.dump();
+      return "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+             "Connection: " + std::string(connection) + "\r\nContent-Length: " +
+             std::to_string(body.size()) + "\r\n\r\n" + body;
+    };
+  const int client = socket(AF_INET, SOCK_STREAM, 0);
+  ASSERT_GE(client, 0);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_port = htons(static_cast<uint16_t>(listener.port()));
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  ASSERT_EQ(0, connect(client, reinterpret_cast<sockaddr *>(&address), sizeof(address)));
+  auto send_all = [client](const std::string & text) {
+      ASSERT_EQ(static_cast<ssize_t>(text.size()), send(client, text.data(), text.size(), 0));
+    };
+
+  send_all(
+    http(
+      Json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+        {"params", Json{{"name", "publish_goal_pose"}, {"arguments", goal()}}}}, "keep-alive"));
+  Question question = waitForQuestion();
+  send_all(http(Json{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "ping"}}, "close"));
+  std::this_thread::sleep_for(200ms);  // long enough to be taken for gone, were it
+  EXPECT_EQ(0, dismissed_);
+  question.answer(true);
+
+  std::string answers;
+  char buffer[4096];
+  for (ssize_t n = recv(client, buffer, sizeof(buffer), 0); n > 0;
+    n = recv(client, buffer, sizeof(buffer), 0))
+  {
+    answers.append(buffer, static_cast<size_t>(n));
+  }
+  close(client);
+  EXPECT_NE(std::string::npos, answers.find("\"published\":true")) << answers;
+  EXPECT_NE(std::string::npos, answers.find("\"id\":2")) << answers;
+  EXPECT_EQ(1u, sent());
 }
 
 // Over a real connection, as only the listener can tell that a client has gone.

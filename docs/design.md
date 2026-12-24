@@ -14,8 +14,9 @@ Qt:
 
 `rviz_mcp_tools` holds the tools and `McpHost`, which is the server, its tools and
 its call log with no user interface: the panel puts one on it for the desktop, and
-RViz Mercury for the Mac and the iPad. `rviz_mcp_panel` is the RViz panel. The
-tools need RViz; the panel needs it built with widgets.
+another application can put its own. One does, the author's RViz app for macOS
+and iPad, called RViz Mercury in the source and not released. `rviz_mcp_panel` is
+the RViz panel. The tools need RViz; the panel needs it built with widgets.
 
 The host is given the one thing only an application knows: how to run a task on
 the thread that may touch RViz. The panel does it with Qt; an application without
@@ -55,5 +56,10 @@ Responses are always a single JSON object, never a stream.
 - The `Origin` header is validated on every request, whatever the method:
   loopback origins and the ones the host lists are served, the rest get `403`.
   That is the defense against DNS rebinding from a web page.
+- A request's body may be 1 MiB at most, sent in chunks too; a compressed one
+  is refused with `415` rather than unpacked. At most 100 headers of 8 KiB each
+  are read, and reading or writing may stall for 10 seconds.
+- There is no check of the `Host` header. A page that reaches this server by DNS
+  rebinding still sends its own `Origin` with a POST, and is refused by that.
 - Each call is reported to an observer with the client's name, the tool and a
   short summary of the arguments, for the host to show.

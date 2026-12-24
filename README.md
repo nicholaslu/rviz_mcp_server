@@ -11,16 +11,37 @@ which transform is missing.
 It does not reach topics, services, parameters or bags otherwise; other MCP
 servers do, and this one is meant to be used beside them.
 
+![RViz with the MCP Server panel, asking whether the AI may send a navigation goal that is marked in magenta in the 3D view](docs/images/rviz_mcp_server.png)
+
+> [!WARNING]
+> **Whoever can connect can use it.** By default the server listens only on this
+> computer and asks for no password, so any program on this computer can
+> connect. With *Allow other computers* it listens on every network interface,
+> protected only by a token, over plain HTTP: **nothing is encrypted**, and
+> whoever can watch the network can read the token. Use that only on a network
+> you trust. A yes at RViz is needed to move a robot, but
+> [that can be switched off](#skipping-the-questions), by the AI too.
+
 ## Install
 
-ROS 2 Jazzy with RViz 2. Put this repository in a workspace's `src`, then from
-the workspace:
+On ROS 2 Jazzy. Tested on Ubuntu 24.04 (in the `osrf/ros:jazzy-desktop`
+container) and on macOS 27 with Jazzy built from source; no other ROS
+distribution has been tried.
 
 ```bash
+mkdir -p ~/ros2_ws/src
+cd ~/ros2_ws/src
+git clone https://github.com/nicholaslu/rviz_mcp_server.git
+cd ~/ros2_ws
+source /opt/ros/jazzy/setup.bash
+rosdep update
 rosdep install --from-paths src --ignore-src -y
 colcon build --packages-select rviz_mcp_server
 source install/setup.bash
+rviz2
 ```
+
+`rosdep` needs `sudo rosdep init` once on a computer that has not used it.
 
 ## Start and connect
 
@@ -39,9 +60,11 @@ running. `--scope user` adds it for all your projects; without it, only for the
 directory the command is run in. The registration holds the address, so after a
 change of port run `claude mcp remove --scope user rviz` and add it again.
 
-The port and the network choice are kept in the `.rviz` file. Whether the server
-runs is not: opening a file never starts it. For unattended use a configuration
-may carry `Autostart: true` on the panel, written by hand.
+The port and the network choice are kept in the `.rviz` file; whether the server
+runs is not, so opening a saved file does not start it. For unattended use you
+can write `Autostart: true` on the panel into a file by hand, and loading that
+file then starts the server, on the network too if the file says so. Look at a
+`.rviz` file from someone else before you open it.
 
 ### From another computer
 
@@ -140,3 +163,11 @@ password; the connection is not encrypted.
   and what is sent to a robot
 - [Design](docs/design.md): the parts, the protocol and the checks on requests
 - [Development](docs/development.md): building, tests and a broken scene to try
+
+## License
+
+[Apache 2.0](LICENSE), Copyright 2026 Lu Zhiyuan. The package carries
+[cpp-httplib](third_party/httplib/LICENSE) and
+[nlohmann/json](third_party/nlohmann/LICENSE.MIT), and the
+[Model Context Protocol logo](icons/NOTICE.md) as its icon, all under the MIT
+license.
