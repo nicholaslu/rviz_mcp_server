@@ -130,6 +130,7 @@ if(RVIZ_MCP_WITH_RVIZ)
     # The header is named so that moc finds it: it is not beside the source.
     add_library(rviz_mcp_panel SHARED
       include/rviz_mcp_server/mcp_panel.hpp
+      src/confirm_box.cpp
       src/frame_file.cpp
       src/mcp_panel.cpp
       src/view_notice.cpp
@@ -275,6 +276,12 @@ if(BUILD_TESTING)
       if(TARGET auto_start_test)
         target_link_libraries(auto_start_test rviz_mcp_panel)
         target_include_directories(auto_start_test SYSTEM PRIVATE third_party/httplib)
+      endif()
+
+      ament_add_gtest(confirm_box_test test/confirm_box_test.cpp src/confirm_box.cpp)
+      if(TARGET confirm_box_test)
+        target_link_libraries(confirm_box_test rviz_mcp_core Qt5::Widgets)
+        target_include_directories(confirm_box_test PRIVATE src)
       endif()
 
       ament_add_gtest(view_notice_test test/view_notice_test.cpp src/view_notice.cpp)

@@ -30,7 +30,6 @@
 #include <QHeaderView>  // NOLINT
 #include <QLabel>  // NOLINT
 #include <QLineEdit>  // NOLINT
-#include <QMessageBox>  // NOLINT
 #include <QMetaObject>  // NOLINT
 #include <QPainter>  // NOLINT
 #include <QPainterPath>  // NOLINT
@@ -52,6 +51,7 @@
 #include <QVBoxLayout>  // NOLINT
 
 #include "pluginlib/class_list_macros.hpp"
+#include "confirm_box.hpp"  // NOLINT(build/include_subdir): private, beside this file
 #include "frame_file.hpp"  // NOLINT(build/include_subdir): private, beside this file
 #include "rviz_common/config.hpp"
 #include "rviz_common/display_context.hpp"
@@ -77,10 +77,6 @@ constexpr int kMaxCallRows = 500;
 constexpr int kCallColumn = 0;
 constexpr int kResultColumn = 1;
 constexpr int kTimeColumn = 2;
-// How long before a question about the robot can be allowed, and how far from
-// the window's lower edge it is put.
-constexpr int kArmDelayMs = 1500;
-constexpr int kArmMargin = 40;
 
 // Whether the server starts by itself is the choice of the person at this
 // computer, so it is in their settings and not in a .rviz file, which travels.
@@ -504,47 +500,7 @@ McpHost::Application McpPanel::application()
   McpHost::Application application;
   application.confirmer =
     [this](const Confirmation & question, std::function<void(bool)> answer) {
-      auto * box = new QMessageBox(
-        QMessageBox::Question, QString::fromStdString(question.title),
-        QString::fromStdString(question.message), QMessageBox::NoButton, window());
-      box->setTextFormat(Qt::PlainText);  // a path is not markup
-      box->setText(QString::fromStdString(question.title));
-      box->setInformativeText(QString::fromStdString(question.message));
-      auto * allow = box->addButton("Allow", QMessageBox::AcceptRole);
-      auto * refuse = box->addButton("Don't Allow", QMessageBox::RejectRole);
-      box->setDefaultButton(refuse);
-      box->setEscapeButton(refuse);
-      if (question.in_view) {
-        // The person may want to look at where it goes, so this one is beside
-        // the window and stays above it, and blocks nothing.
-        box->setWindowModality(Qt::NonModal);
-        box->setWindowFlags(box->windowFlags() | Qt::Tool);
-        box->setAttribute(Qt::WA_MacAlwaysShowToolWindow);
-        // Not to be allowed by a click that was meant for what was there before.
-        allow->setEnabled(false);
-        QTimer::singleShot(kArmDelayMs, allow, [allow] {allow->setEnabled(true);});
-      }
-      QObject::connect(
-        box, &QDialog::finished, this, [box, allow, answer] {
-          answer(box->clickedButton() == allow);
-          box->deleteLater();
-        });
-      if (question.in_view) {
-        box->show();
-        const QRect around = window()->frameGeometry();
-        box->move(
-          around.center().x() - box->width() / 2, around.bottom() - box->height() - kArmMargin);
-        QApplication::alert(window());
-      } else {
-        box->open();
-      }
-      QPointer<QMessageBox> shown(box);
-      return std::function<void()>(
-        [shown] {
-          if (shown) {
-            shown->reject();
-          }
-        });
+      return askInBox(question, window(), this, std::move(answer));
     };
 
   auto * frame = dynamic_cast<rviz_common::VisualizationFrame *>(

@@ -23,6 +23,8 @@ Forthcoming
 * New tools ``list_panels`` and ``edit_panels``.
 * New tool ``set_paused``, and ``get_global_options`` says whether RViz is
   paused.
+* The question about a goal, a pose estimate or a point can be answered while a
+  dialog is open in RViz; before, it could not be clicked.
 
 0.1.0 (2026-12-24)
 ------------------
