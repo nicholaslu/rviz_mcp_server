@@ -4,13 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push to a branch or pull request replaces the run in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  jazzy:
-    name: Jazzy
+  linux:
+    name: Jazzy on Ubuntu
     runs-on: ubuntu-24.04
     container: osrf/ros:jazzy-desktop
     timeout-minutes: 30
@@ -28,17 +34,63 @@ jobs:
           rosdep update --rosdistro jazzy
           rosdep install --from-paths ws/src --ignore-src --rosdistro jazzy -y
 
-      - name: Build
-        working-directory: ws
+      - name: Build and test
         shell: bash
-        run: |
-          source /opt/ros/jazzy/setup.bash
-          colcon build --event-handlers console_cohesion+ --cmake-args -DBUILD_TESTING=ON
+        run: ws/src/rviz_mcp_server/ci/test.sh "$GITHUB_WORKSPACE/ws"
 
-      - name: Test
-        working-directory: ws
-        shell: bash
+      - name: Upload logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: logs-ubuntu
+          path: |
+            ws/log
+            !ws/log/latest*
+            ws/build/*/Testing
+            ws/build/*/test_results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Started by hand only, until ros2-macos-build has a release: what it builds on
+  # is now a CI artifact of that repository, which expires (ci/ros2_macos.env).
+  macos:
+    name: Jazzy on macOS
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get ROS 2 for macOS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/fetch_ros2_macos.sh "$RUNNER_TEMP/ros2"
+
+      - name: Python environment
         run: |
-          source /opt/ros/jazzy/setup.bash
-          xvfb-run -a colcon test --event-handlers console_cohesion+
-          colcon test-result --verbose
+          source ci/ros2_macos.env
+          command -v python3.12 || brew install python@3.12
+          python3.12 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install $ROS2_MACOS_BUILD_TOOLS \
+            -r "$RUNNER_TEMP/ros2/prefix/share/ros2_macos/requirements-runtime.txt"
+
+      - name: Build and test
+        run: |
+          source "$RUNNER_TEMP/venv/bin/activate"
+          ROS_PREFIX="$RUNNER_TEMP/ros2/prefix" ci/test.sh "$RUNNER_TEMP/ws"
+
+      - name: Upload logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: logs-macos
+          path: |
+            ${{ runner.temp }}/ws/log
+            !${{ runner.temp }}/ws/log/latest*
+            ${{ runner.temp }}/ws/build/*/Testing
+            ${{ runner.temp }}/ws/build/*/test_results
+          retention-days: 7
+          if-no-files-found: ignore

@@ -29,6 +29,12 @@ AMENT_PREFIX_PATH=$PREFIX:$AMENT_PREFIX_PATH colcon build --packages-select rviz
 DYLD_LIBRARY_PATH=$PREFIX/lib:$DYLD_LIBRARY_PATH ctest   # in the build directory
 ```
 
+`ci/test.sh <work directory>` builds the package and runs its tests the way CI
+does, on Linux or on macOS (`ROS_PREFIX` names the ROS 2 to use). CI's macOS job
+is started by hand: it builds on the package of
+[ros2-macos-build](https://github.com/nicholaslu/ros2-macos-build), which has no
+release yet (`ci/ros2_macos.env`).
+
 The protocol tests need no RViz and no network beyond the loopback interface;
 the tools' tests build RViz's properties and displays, on Qt's offscreen
 platform, so they need no window system either.
