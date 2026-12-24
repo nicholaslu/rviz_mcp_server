@@ -553,8 +553,8 @@ ToolResult moveDisplay(Scene & scene, EditHistory & history, const Json & argume
     }
   }
   return ToolResult::json(
-    Json{{"moved", path}, {"was", found.path}, {"enabled", display->isEnabled()},
-      {"displays", std::move(order)}});
+    Json{{"moved", path}, {"was", found.path}, {"index", position},
+      {"enabled", display->isEnabled()}, {"displays", std::move(order)}});
 }
 
 }  // namespace
@@ -631,13 +631,16 @@ void registerDisplayTools(
   add(
     registry, "move_display", "Move a display",
     "Change where a display is in the Displays list: its group, its place in it, or both. In a "
-    "group that is off, it is off too.",
+    "group that is off it stops, though its own checkbox stays as it was.",
     objectSchema(
       Json{{"display", displaySchema()},
         {"group", Json{{"type", "string"},
-            {"description", "Group to move it into, '' for the top level."}}},
+            {"description",
+              "Group to move it into, '' for the top level; it stays in its group if not given."}}},
         {"index", Json{{"type", "integer"}, {"minimum", 0},
-            {"description", "Place among the group's displays, 0 first; last if not given."}}}},
+            {"description",
+              "Its place afterwards among the group's displays, 0 first, not counting Global "
+              "Options and Global Status; last if not given."}}}},
       {"display"}),
     false,
     [s, history](const Json & arguments) {return moveDisplay(*s, *history, arguments);});

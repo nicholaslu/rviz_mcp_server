@@ -667,10 +667,12 @@ TEST_F(EditingToolsTest, MovesADisplayInOrderAndBetweenGroups)
 
   moved = call("move_display", Json{{"display", "Cloud"}, {"group", "G"}, {"index", 0}});
   EXPECT_EQ("G/Cloud", moved.structured["moved"]);
+  EXPECT_EQ(0, moved.structured["index"]);
   EXPECT_EQ((Paths{"A", "G", "G/Cloud", "G/B"}), paths());
 
   // To the end of where it is, however far the index points.
-  call("move_display", Json{{"display", "G/Cloud"}, {"index", 99}});
+  EXPECT_EQ(1,
+        call("move_display", Json{{"display", "G/Cloud"}, {"index", 99}}).structured["index"]);
   EXPECT_EQ((Paths{"A", "G", "G/B", "G/Cloud"}), paths());
 
   moved = call("move_display", Json{{"display", "G/B"}, {"group", ""}});
