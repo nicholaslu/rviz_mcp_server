@@ -263,7 +263,7 @@ if(BUILD_TESTING)
 
   ament_add_gtest(http_listener_test test/http_listener_test.cpp)
   if(TARGET http_listener_test)
-    target_link_libraries(http_listener_test rviz_mcp_core)
+    target_link_libraries(http_listener_test rviz_mcp_core ZLIB::ZLIB)
     target_include_directories(http_listener_test SYSTEM PRIVATE third_party/httplib)
   endif()
 endif()
