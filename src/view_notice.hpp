@@ -48,6 +48,7 @@ private:
   void place();
 
   QPointer<QWindow> view_;
+  QWidget * sign_ = nullptr;
   QLabel * words_ = nullptr;
 };
 

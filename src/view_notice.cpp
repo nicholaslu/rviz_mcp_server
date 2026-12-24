@@ -65,7 +65,8 @@ ViewNotice::ViewNotice(QWindow * view, std::function<void()> turn_off)
   auto * layout = new QHBoxLayout(this);
   layout->setContentsMargins(8, 5, 5, 5);
   layout->setSpacing(6);
-  layout->addWidget(new Sign, 0, Qt::AlignVCenter);
+  sign_ = new Sign;
+  layout->addWidget(sign_, 0, Qt::AlignVCenter);
   words_ = new QLabel(kWords);
   layout->addWidget(words_, 0, Qt::AlignVCenter);
   layout->addSpacing(6);
@@ -92,6 +93,7 @@ void ViewNotice::place()
   }
   words_->setText(kWords);
   words_->show();
+  sign_->show();
   layout()->activate();
   const int room = view_->width() - 2 * kFromTop;
   const int excess = sizeHint().width() - room;
@@ -101,6 +103,11 @@ void ViewNotice::place()
     words_->setText(cut);
     words_->setVisible(left > words_->fontMetrics().horizontalAdvance(QChar(0x2026)));
     layout()->activate();
+    // The button is what has to stay whole.
+    if (sizeHint().width() > view_->width()) {
+      sign_->hide();
+      layout()->activate();
+    }
   }
   // Not move(): to Qt this is a top-level widget, and on X11 it would add the
   // frame of RViz's window to the position.
@@ -111,8 +118,16 @@ void ViewNotice::place()
 
 bool ViewNotice::eventFilter(QObject * object, QEvent * event)
 {
-  if (object == view_ && event->type() == QEvent::Resize) {
-    place();
+  if (object == view_) {
+    if (event->type() == QEvent::Resize) {
+      place();
+    } else if (event->type() == QEvent::Hide) {
+      // Closing RViz's window hides the view. Qt would go on running for as
+      // long as this stayed visible, having no parent widget.
+      hide();
+    } else if (event->type() == QEvent::Show) {
+      show();
+    }
   }
   return QWidget::eventFilter(object, event);
 }

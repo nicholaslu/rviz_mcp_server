@@ -17,8 +17,10 @@
 
 #include <QApplication>  // NOLINT: cpplint cannot handle the include order here
 #include <QLabel>  // NOLINT
+#include <QMainWindow>  // NOLINT
 #include <QPointer>  // NOLINT
 #include <QPushButton>  // NOLINT
+#include <QTimer>  // NOLINT
 #include <QWindow>  // NOLINT
 
 #include "view_notice.hpp"  // NOLINT(build/include_subdir): private, in src
@@ -60,7 +62,7 @@ TEST(ViewNotice, StaysInsideANarrowViewAndKeepsItsButton)
 {
   View view(800, 600);
   const int wide = view.notice->width();
-  for (const int width : {wide, 200, 130}) {
+  for (const int width : {wide, 200, 130, 105}) {
     view.window->resize(width, 600);
     QApplication::processEvents();
     EXPECT_GE(view.notice->x(), 0) << width;
@@ -79,6 +81,33 @@ TEST(ViewNotice, ItsButtonTurnsTheSwitchOff)
   view.button()->click();
   EXPECT_EQ(view.turned_off, 1);
   EXPECT_EQ(view.button()->focusPolicy(), Qt::NoFocus);
+}
+
+TEST(ViewNotice, IsHiddenWhileTheViewIs)
+{
+  View view(800, 600);
+  view.window->hide();
+  EXPECT_FALSE(view.notice->isVisible());
+  view.window->show();
+  EXPECT_TRUE(view.notice->isVisible());
+  EXPECT_EQ(view.notice->windowHandle()->parent(), view.window);
+}
+
+// Qt does not quit while a widget with no parent is visible, as the notice is.
+TEST(ViewNotice, DoesNotKeepRVizRunningAfterItsWindowIsClosed)
+{
+  QMainWindow window;
+  auto * view = new QWindow;
+  window.setCentralWidget(QWidget::createWindowContainer(view));
+  window.show();
+  QPointer<ViewNotice> notice = new ViewNotice(view, [] {});
+
+  QTimer::singleShot(100, &window, [&window] {window.close();});
+  QTimer deadline;
+  deadline.setSingleShot(true);
+  QObject::connect(&deadline, &QTimer::timeout, [] {QCoreApplication::exit(1);});
+  deadline.start(3000);
+  EXPECT_EQ(QApplication::exec(), 0) << "still running with its window closed";
 }
 
 TEST(ViewNotice, GoesWithTheView)
