@@ -58,6 +58,7 @@ namespace rviz_mcp_server
 
 namespace properties = rviz_common::properties;
 using detail::add;
+using detail::briefPropertyJson;
 using detail::changed;
 using detail::joined;
 using detail::needs;
@@ -139,7 +140,8 @@ ToolResult setBelow(
   if (const auto problem = setPropertyValue(property, value)) {
     return ToolResult::error(where + ", '" + path + "': " + *problem);
   }
-  return ToolResult::json(Json{{"target", where}, {"property", propertyJson(property, 1)}});
+  return ToolResult::json(
+    Json{{"target", where}, {"property", briefPropertyJson(property, 1)}});
 }
 
 std::vector<std::string> setSeveral(
@@ -407,6 +409,31 @@ std::optional<ToolResult> configPathArgument(const Json & arguments, std::string
 }
 
 }  // namespace
+
+namespace detail
+{
+
+Json briefPropertyJson(Property * property, int max_depth, bool with_options)
+{
+  return propertyJson(
+    property, max_depth, [with_options](Property * entry, Json & json) {
+      json.erase("description");
+      auto * enumeration = dynamic_cast<properties::EnumProperty *>(entry);
+      if (!with_options || !enumeration || entry->getReadOnly()) {
+        return;
+      }
+      const QStringList options = optionsOf(enumeration);
+      if (!options.isEmpty()) {
+        Json listed = Json::array();
+        for (const auto & option : options) {
+          listed.push_back(option.toStdString());
+        }
+        json["options"] = std::move(listed);
+      }
+    });
+}
+
+}  // namespace detail
 
 Property * findProperty(Property * root, const std::string & path)
 {

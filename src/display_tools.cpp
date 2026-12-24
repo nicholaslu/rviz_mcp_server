@@ -32,6 +32,7 @@ namespace rviz_mcp_server
 {
 
 using detail::add;
+using detail::briefPropertyJson;
 using detail::changed;
 using detail::joined;
 using detail::needs;
@@ -394,8 +395,11 @@ ToolResult addDisplay(Scene & scene, EditHistory & history, const Json & argumen
   display->setEnabled(enabled.get<bool>());
   changed(scene, history);
 
-  Json result{{"added", name}, {"path", path}, {"class_id", choice.class_id},
-    {"display", propertyJson(display, 2)}};
+  Json result{{"added", name}, {"path", path}, {"class_id", choice.class_id}};
+  // A copy's settings are its original's, so they are not said again.
+  if (!source) {
+    result["display"] = briefPropertyJson(display, 2, true);
+  }
   if (!choice.note.empty()) {
     result["note"] = choice.note;
   }
@@ -450,7 +454,7 @@ ToolResult setProperty(Scene & scene, EditHistory & history, const Json & argume
   }
   Json set = Json::array();
   for (const auto & name : done) {
-    set.push_back(propertyJson(findProperty(target, name), 0));
+    set.push_back(briefPropertyJson(findProperty(target, name), 0));
     set.back()["name"] = name;
   }
   ToolResult result = ToolResult::json(Json{{"target", where}, {"set", std::move(set)}});

@@ -61,6 +61,12 @@ std::vector<std::string> setSeveral(
   rviz_common::properties::Property * root, const std::string & where, const Json & wanted,
   std::vector<std::string> * done);
 
+/// A property as propertyJson() gives it, without the descriptions, which cost
+/// more than everything else together; get_display has them. With
+/// `with_options`, what each choice offers.
+Json briefPropertyJson(
+  rviz_common::properties::Property * property, int max_depth, bool with_options = false);
+
 Json objectSchema(Json properties, std::vector<std::string> required = {});
 
 void add(

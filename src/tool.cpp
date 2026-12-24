@@ -49,7 +49,8 @@ ToolResult ToolResult::image(const std::string & base64_data, const std::string 
 ToolResult ToolResult::json(const Json & object)
 {
   // Invalid UTF-8 in a display's name or message must not fail the whole call.
-  ToolResult result = text(object.dump(2, ' ', false, Json::error_handler_t::replace));
+  // Compact: whoever reads it pays for every space.
+  ToolResult result = text(object.dump(-1, ' ', false, Json::error_handler_t::replace));
   result.structured = object;
   return result;
 }

@@ -15,6 +15,7 @@
 #ifndef RVIZ_MCP_SERVER__RVIZ_TOOLS_HPP_
 #define RVIZ_MCP_SERVER__RVIZ_TOOLS_HPP_
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -52,9 +53,13 @@ struct DisplayEntry
 /// Every display under `root`, groups included, depth first in the tree's order.
 std::vector<DisplayEntry> collectDisplays(rviz_common::DisplayGroup * root);
 
+/// Changes one property's entry, as to leave out of it what is not wanted.
+using EachProperty = std::function<void (rviz_common::properties::Property *, Json &)>;
+
 /// A property and, below it, its children, as JSON. A display's own status
-/// list is left out: statusJson() reports it.
-Json propertyJson(rviz_common::properties::Property * property, int max_depth = 8);
+/// list is left out: statusJson() reports it. `each` sees every entry.
+Json propertyJson(
+  rviz_common::properties::Property * property, int max_depth = 8, const EachProperty & each = {});
 
 /// The status a display, or the global one, is carrying: its worst level and
 /// each message with its own.

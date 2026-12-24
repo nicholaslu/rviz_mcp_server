@@ -374,7 +374,7 @@ Json statusJson(Property * parent)
   return Json{{"level", levelName(list->getLevel())}, {"messages", std::move(messages)}};
 }
 
-Json propertyJson(Property * property, int max_depth)
+Json propertyJson(Property * property, int max_depth, const EachProperty & each)
 {
   Json json{{"name", str(property->getName())}, {"type", typeName(property)}};
   if (property->getValue().isValid()) {
@@ -396,11 +396,14 @@ Json propertyJson(Property * property, int max_depth)
       if (dynamic_cast<StatusList *>(child)) {
         continue;  // reported by statusJson()
       }
-      children.push_back(propertyJson(child, max_depth - 1));
+      children.push_back(propertyJson(child, max_depth - 1, each));
     }
     if (!children.empty()) {
       json["children"] = std::move(children);
     }
+  }
+  if (each) {
+    each(property, json);
   }
   return json;
 }

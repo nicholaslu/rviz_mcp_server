@@ -87,9 +87,9 @@ public:
   {
     // Enabling a display moves its scene node, and there is no renderer here.
     QObject::disconnect(this, SIGNAL(changed()), this, SLOT(onEnableChanged()));
-    topic = new properties::StringProperty("Topic", "", "", this);
+    topic = new properties::StringProperty("Topic", "", "Where it listens.", this);
     depth = new properties::IntProperty("Depth", 5, "", topic);
-    color = new properties::ColorProperty("Color", QColor(1, 2, 3), "", this);
+    color = new properties::ColorProperty("Color", QColor(1, 2, 3), "What it draws in.", this);
     alpha = new properties::FloatProperty("Alpha", 1.0f, "", this);
     alpha->setMin(0.0f);
     alpha->setMax(1.0f);
@@ -527,6 +527,40 @@ TEST_F(EditingToolsTest, KnowsWhereAClassKeepsItsTopic)
   EXPECT_TRUE(plain.is_error);
   EXPECT_NE(std::string::npos, text(plain).find("takes no topic"));
   EXPECT_EQ(3, scene.group.numDisplays());
+}
+
+/// Every byte of a result is paid for, and the descriptions were most of them.
+TEST_F(EditingToolsTest, AnswersWithoutTheDescriptions)
+{
+  const auto added = call("add_display", Json{{"class_id", "Fake"}, {"name", "Scan"}});
+  ASSERT_FALSE(added.is_error) << text(added);
+  EXPECT_EQ(std::string::npos, added.structured.dump().find("\"description\""));
+  Json style;
+  for (const auto & property : added.structured["display"]["children"]) {
+    if (property["name"] == "Style") {
+      style = property;
+    }
+  }
+  EXPECT_EQ("Points", style["value"]);
+  EXPECT_EQ(Json::array({"Points", "Boxes"}), style["options"]);
+  // Compact, too.
+  EXPECT_EQ(std::string::npos, text(added).find('\n'));
+
+  const auto copied = call("add_display", Json{{"copy_of", "Scan"}});
+  EXPECT_EQ(
+    (Json{{"added", "Scan2"}, {"path", "Scan2"}, {"class_id", "test/Fake"}}), copied.structured);
+
+  for (const Json & arguments : {
+        Json{{"display", "Scan"}, {"property", "Color"}, {"value", "4; 5; 6"}},
+        Json{{"display", "Scan"}, {"properties", Json{{"Color", "4; 5; 6"}}}}})
+  {
+    const auto set = call("set_property", arguments);
+    ASSERT_FALSE(set.is_error) << text(set);
+    EXPECT_EQ(std::string::npos, set.structured.dump().find("\"description\""));
+  }
+  // Where they are wanted, they are still there.
+  EXPECT_NE(
+    std::string::npos, propertyJson(findOneByPath("Scan")).dump().find("\"description\""));
 }
 
 TEST_F(EditingToolsTest, SetsPropertiesAsItAddsOrAddsNothing)
