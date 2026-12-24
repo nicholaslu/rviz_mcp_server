@@ -285,6 +285,45 @@ TEST_F(OperateTest, OneQuestionListsEveryStepWithTheOldValueAndTheNew)
   EXPECT_EQ(0, markers.drawn);
 }
 
+TEST_F(OperateTest, AStepStartsWhereTheOneBeforeEnds)
+{
+  controls.add(3, "number", "Scale", 0.1);
+  markers.add("hand", "move_rotate_3d");
+  Json back = kSetScale;
+  back["value"] = 0.1;
+  Json turn = moveTo(1, 0, 0);
+  turn["orientation"] = {0, 0, 1, 0};
+  const Json call = steps({kSetScale, back, turn, moveTo(0, 0, 0)});
+  ASSERT_FALSE(ask(call));
+  const std::vector<std::string> expected{
+    "Robot: set number \"Scale\": 0.1 \u2192 0.5", "Robot: set number \"Scale\": 0.5 \u2192 0.1",
+    "Drag marker \"hand\": (0.000, 0.000, 0.000) \u2192 (1.000, 0.000, 0.000) in base, "
+    "turned by 180\u00b0",
+    // Not turned back, as nothing was said of that.
+    "Drag marker \"hand\": (1.000, 0.000, 0.000) \u2192 (0.000, 0.000, 0.000) in base"};
+  for (size_t i = 0; i < expected.size(); ++i) {
+    const std::string line = std::to_string(i + 1) + ". " + expected[i];
+    EXPECT_NE(std::string::npos, (question.message + "\n").find(line + "\n")) << question.message;
+  }
+  const auto result = run(call);
+  EXPECT_FALSE(result.is_error) << said(result);
+  for (size_t i = 0; i < expected.size(); ++i) {
+    EXPECT_EQ(expected[i], result.structured["steps"][i]["did"]);
+  }
+  EXPECT_DOUBLE_EQ(1.0, markers.all[0].pose.orientation[2]);
+}
+
+TEST_F(OperateTest, TheResultSaysWhereAStepReallyStarted)
+{
+  controls.add(1, "button", "Plan");
+  markers.add("hand", "move_3d");
+  controls.on_press[1] = [this] {markers.all[0].pose.position[0] = 0.3;};
+  const auto result = run(steps({kPressPlan, moveTo(1, 0, 0)}));
+  EXPECT_EQ(
+    "Drag marker \"hand\": (0.300, 0.000, 0.000) \u2192 (1.000, 0.000, 0.000) in base",
+    result.structured["steps"][1]["did"]);
+}
+
 TEST_F(OperateTest, TheWarningIsOnlyForWhatMayRunSomething)
 {
   controls.add(3, "number", "Scale", 0.1);

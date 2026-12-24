@@ -222,7 +222,7 @@ public:
     }
     for (const auto & given : arguments["steps"]) {
       Step step;
-      const std::string why = read(given, &step);
+      const std::string why = read(given, *steps, &step);
       if (!why.empty()) {
         return ToolResult::error(
           "Step " + std::to_string(steps->size() + 1) + ": " + why +
@@ -254,24 +254,26 @@ public:
   }
 
 private:
-  std::string read(const Json & given, Step * step)
+  /// `earlier` are the steps before this one, which starts from where they end.
+  std::string read(const Json & given, const std::vector<Step> & earlier, Step * step)
   {
     if (!given.is_object()) {
       return "it is not an object.";
     }
     const std::string action = detail::stringArgument(given, "action").value_or("");
     if (action == "press" || action == "set") {
-      return controls_ ? readControl(given, action, step) :
+      return controls_ ? readControl(given, action, earlier, step) :
              "there are no panels to work here, only markers.";
     }
     if (action == "move" || action == "click" || action == "menu") {
-      return readMarker(given, action, step);
+      return readMarker(given, action, earlier, step);
     }
     return std::string("'action' is ") + (controls_ ? "press or set for a control, and " : "") +
            "move, click or menu for a marker.";
   }
 
-  std::string readControl(const Json & given, const std::string & action, Step * step)
+  std::string readControl(
+    const Json & given, const std::string & action, const std::vector<Step> & earlier, Step * step)
   {
     if (!given.contains("control") || !given["control"].is_number_integer()) {
       return "'control' has to be an id from read_controls.";
@@ -290,6 +292,11 @@ private:
              inQuotes(*name) + ".";
     }
     step->control = *found;
+    for (const auto & before : earlier) {
+      if (before.action == Action::set && before.control.id == found->id) {
+        step->control.value = before.value;
+      }
+    }
     std::string why;
     if (action == "press") {
       step->action = Action::press;
@@ -309,7 +316,8 @@ private:
     return why.empty() ? "" : inQuotes(found->name) + ": " + why + ".";
   }
 
-  std::string readMarker(const Json & given, const std::string & action, Step * step)
+  std::string readMarker(
+    const Json & given, const std::string & action, const std::vector<Step> & earlier, Step * step)
   {
     const auto name = detail::stringArgument(given, "marker");
     if (!name) {
@@ -330,6 +338,15 @@ private:
              "; say of which 'display'.";
     }
     step->marker = std::move(found.front());
+    for (const auto & before : earlier) {
+      if (before.action == Action::move && before.marker.name == step->marker.name &&
+        before.marker.display == step->marker.display)
+      {
+        // Its controls' axes may have turned with it; whyNotMove() allows for
+        // that with any marker that can be turned.
+        step->marker.pose = before.target;
+      }
+    }
     if (action == "menu") {
       return readMenu(given, step);
     }
@@ -557,6 +574,7 @@ private:
       if (!why.empty()) {
         return finish(name + ": " + why + ".");
       }
+      steps_[at_].control.value = now->value;  // for what is said of the step
       begun_ = true;
       controls_->set(now->id, step.value);
     }
@@ -636,6 +654,7 @@ private:
         return finish("the marker cannot be dragged there now: " + why + ".");
       }
       from_ = now->pose;
+      steps_[at_].marker.pose = now->pose;  // for what is said of the step
     }
     if (!markers_->grab(*now, step.marker_control)) {
       return gone();
