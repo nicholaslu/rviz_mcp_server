@@ -29,6 +29,12 @@ AMENT_PREFIX_PATH=$PREFIX:$AMENT_PREFIX_PATH colcon build --packages-select rviz
 DYLD_LIBRARY_PATH=$PREFIX/lib:$DYLD_LIBRARY_PATH ctest   # in the build directory
 ```
 
+On Ubuntu 24.04 with Jazzy, in a container or on a runner,
+`ci/deb_build_deps.sh` (as root) and then `ci/build_deb.sh <output directory>`
+make the Debian package, and `ci/check_deb.sh <package.deb>` installs, runs and
+removes it. A tag such as `0.1.0` that matches `package.xml` makes CI draft a
+release with the packages.
+
 `ci/test.sh <work directory>` builds the package and runs its tests the way CI
 does, on Linux or on macOS (`ROS_PREFIX` names the ROS 2 to use). CI's macOS job
 builds on the package of
