@@ -32,16 +32,15 @@ namespace
 {
 
 constexpr int kFromTop = 8;
+constexpr qreal kRadius = 4.0;
 const char kWords[] = "AI acts without asking";
-// The red of RViz Mercury's capsule, the system's.
-const QColor kRed(0xff, 0x3b, 0x30);
 
-class WhiteSign : public QWidget
+// The warning sign, centred on the capital letters of the words beside it.
+class Sign : public QWidget
 {
 public:
-  explicit WhiteSign(const QFont & font)
+  Sign()
   {
-    setFont(font);
     setFixedSize(fontMetrics().height(), fontMetrics().height());
   }
 
@@ -49,7 +48,8 @@ protected:
   void paintEvent(QPaintEvent *) override
   {
     QPainter painter(this);
-    paintWarningSign(painter, fontMetrics(), width(), Qt::white);
+    // It is 3 higher than a capital letter.
+    paintWarningSign(painter, fontMetrics(), width(), warningColour(palette()), 1.5);
   }
 };
 
@@ -62,25 +62,16 @@ ViewNotice::ViewNotice(QWindow * view, std::function<void()> turn_off)
   setAttribute(Qt::WA_ShowWithoutActivating);
   setAttribute(Qt::WA_QuitOnClose, false);  // RViz's window decides that
 
-  QFont weighted = font();
-  weighted.setWeight(QFont::DemiBold);
   auto * layout = new QHBoxLayout(this);
-  layout->setContentsMargins(12, 6, 8, 6);
+  layout->setContentsMargins(8, 5, 5, 5);
   layout->setSpacing(6);
-  layout->addWidget(new WhiteSign(weighted));
+  layout->addWidget(new Sign, 0, Qt::AlignVCenter);
   words_ = new QLabel(kWords);
-  words_->setFont(weighted);
-  words_->setStyleSheet("color: white;");
-  layout->addWidget(words_);
-  layout->addSpacing(4);
+  layout->addWidget(words_, 0, Qt::AlignVCenter);
+  layout->addSpacing(6);
   auto * button = new QPushButton("Turn Off");
-  button->setFont(weighted);
   button->setFocusPolicy(Qt::NoFocus);
-  button->setStyleSheet(
-    "QPushButton { color: white; background: rgba(255, 255, 255, 56); border: none;"
-    " border-radius: 9px; padding: 1px 10px; }"
-    "QPushButton:pressed { background: rgba(255, 255, 255, 110); }");
-  layout->addWidget(button);
+  layout->addWidget(button, 0, Qt::AlignVCenter);
   connect(button, &QPushButton::clicked, this, [turn_off = std::move(turn_off)] {turn_off();});
 
   // Into the view. It has to go before the view's window does, which would
@@ -126,11 +117,19 @@ bool ViewNotice::eventFilter(QObject * object, QEvent * event)
 void ViewNotice::paintEvent(QPaintEvent * event)
 {
   Q_UNUSED(event);
+  // Opaque: X11 does not blend it with the view. A little of the red in the
+  // window's colour keeps the text as readable as in any of Qt's windows.
+  const QColor red = warningColour(palette());
+  const QColor window = palette().color(QPalette::Window);
+  const auto mix = [](int under, int over) {return under + (over - under) * 15 / 100;};
   QPainter painter(this);
   painter.setRenderHint(QPainter::Antialiasing);
-  painter.setPen(Qt::NoPen);
-  painter.setBrush(kRed);
-  painter.drawRoundedRect(QRectF(rect()), height() / 2.0, height() / 2.0);
+  painter.setPen(red);
+  painter.setBrush(
+    QColor(
+      mix(window.red(), red.red()), mix(window.green(), red.green()),
+      mix(window.blue(), red.blue())));
+  painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kRadius, kRadius);
 }
 
 void ViewNotice::resizeEvent(QResizeEvent * event)
@@ -138,9 +137,9 @@ void ViewNotice::resizeEvent(QResizeEvent * event)
   QWidget::resizeEvent(event);
 #ifndef Q_OS_MACOS
   // X11 does not blend a window inside another, so the corners are cut off.
-  QPainterPath capsule;
-  capsule.addRoundedRect(QRectF(rect()), height() / 2.0, height() / 2.0);
-  setMask(QRegion(capsule.toFillPolygon().toPolygon()));
+  QPainterPath outline;
+  outline.addRoundedRect(QRectF(rect()), kRadius, kRadius);
+  setMask(QRegion(outline.toFillPolygon().toPolygon()));
 #endif
 }
 

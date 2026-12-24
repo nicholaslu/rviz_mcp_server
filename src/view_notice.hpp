@@ -25,8 +25,8 @@
 namespace rviz_mcp_server
 {
 
-/// "AI acts without asking", with a button to turn that off, as a red capsule at
-/// the top of the 3D view, as RViz Mercury shows it.
+/// "AI acts without asking", with a button to turn that off, at the top of the
+/// 3D view: a framed message in the colours and controls of Qt's own style.
 ///
 /// The view is a native window that RViz's widgets cannot be drawn over, so this
 /// is a native window of its own inside it. It moves, hides and goes full screen

@@ -83,15 +83,6 @@ constexpr int kTimeColumn = 2;
 constexpr int kArmDelayMs = 1500;
 constexpr int kArmMargin = 40;
 
-// The red of the warning beside the switch: darker on a light window, lighter
-// on a dark one, to be read on either. Looked up when painting, so that it
-// follows a change of appearance.
-QColor warningColour(const QPalette & palette)
-{
-  return palette.color(QPalette::Window).lightness() < 128 ?
-         QColor(0xff, 0x6b, 0x60) : QColor(0xc0, 0x39, 0x2b);
-}
-
 // A warning triangle, standing on the first line of the text beside it.
 class WarningSign : public QWidget
 {
