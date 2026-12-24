@@ -386,6 +386,41 @@ TEST_F(EditingToolsTest, RefusesAClassThatIsUnknownOrWillNotLoad)
   EXPECT_EQ(0, scene.changes);
 }
 
+TEST_F(EditingToolsTest, SetsSeveralPropertiesAndSaysWhichWereNot)
+{
+  const auto all = call(
+    "set_property", Json{{"display", "Cloud"},
+      {"properties", Json{{"Alpha", 0.5}, {"Topic", "/cloud"}, {"Topic/Depth", 7}}}});
+  ASSERT_FALSE(all.is_error) << text(all);
+  EXPECT_EQ(3u, all.structured["set"].size());
+  EXPECT_EQ(7, display->depth->getInt());
+  EXPECT_EQ(1, scene.changes);
+
+  const auto some = call(
+    "set_property", Json{{"display", "Cloud"},
+      {"properties", Json{{"Alpha", 0.25}, {"Locked", "yes"}, {"Nope", 1}}}});
+  EXPECT_TRUE(some.is_error);
+  ASSERT_EQ(1u, some.structured["set"].size());
+  EXPECT_EQ("Alpha", some.structured["set"][0]["name"]);
+  const std::string why = some.content[1]["text"].get<std::string>();
+  EXPECT_NE(std::string::npos, why.find("'Locked'"));
+  EXPECT_NE(std::string::npos, why.find("'Nope'"));
+  EXPECT_FLOAT_EQ(0.25f, display->alpha->getFloat());
+  EXPECT_EQ(2, scene.changes);
+
+  const auto none = call(
+    "set_property", Json{{"display", "Cloud"}, {"properties", Json{{"Nope", 1}}}});
+  EXPECT_TRUE(none.is_error);
+  EXPECT_EQ(2, scene.changes);
+  for (const Json & arguments : {
+        Json{{"display", "Cloud"}, {"properties", Json::object()}},
+        Json{{"display", "Cloud"}, {"properties", Json{{"Alpha", 1}}}, {"property", "Alpha"}},
+        Json{{"display", "Cloud"}}})
+  {
+    EXPECT_TRUE(call("set_property", arguments).is_error) << arguments;
+  }
+}
+
 TEST_F(EditingToolsTest, PicksTheClassThatShowsATopic)
 {
   const auto added = call("add_display", Json{{"topic", "/cloud"}});

@@ -370,6 +370,68 @@ ToolResult addDisplay(Scene & scene, EditHistory & history, const Json & argumen
   return ToolResult::json(result);
 }
 
+ToolResult setProperty(Scene & scene, EditHistory & history, const Json & arguments)
+{
+  const auto wanted = stringArgument(arguments, "display");
+  if (!wanted) {
+    return needs("display");
+  }
+  const bool several = arguments.contains("properties");
+  if (several && (arguments.contains("property") || arguments.contains("value"))) {
+    return ToolResult::error("Give 'property' and 'value', or 'properties', not both.");
+  }
+  const auto property = stringArgument(arguments, "property");
+  if (several) {
+    if (!arguments["properties"].is_object() || arguments["properties"].empty()) {
+      return ToolResult::error("'properties' must be an object of property names and values.");
+    }
+  } else if (!property) {
+    return needs("property");
+  } else if (!arguments.contains("value")) {
+    return ToolResult::error("'value' is missing.");
+  }
+
+  Property * target = nullptr;
+  std::string where = *wanted;
+  if (*wanted == kGlobalOptions) {
+    target = scene.root()->subProp(kGlobalOptions);
+  } else {
+    const FoundDisplay found = findOne(scene.root(), *wanted);
+    if (!found.display) {
+      return found.failure;
+    }
+    target = found.display;
+    where = found.path;
+  }
+
+  if (!several) {
+    ToolResult result = setBelow(target, where, *property, arguments["value"]);
+    if (!result.is_error) {
+      changed(scene, history);
+    }
+    return result;
+  }
+  std::vector<std::string> done;
+  const auto failures = setSeveral(target, where, arguments["properties"], &done);
+  if (!done.empty()) {
+    changed(scene, history);
+  }
+  Json set = Json::array();
+  for (const auto & name : done) {
+    set.push_back(propertyJson(findProperty(target, name), 0));
+    set.back()["name"] = name;
+  }
+  ToolResult result = ToolResult::json(Json{{"target", where}, {"set", std::move(set)}});
+  if (!failures.empty()) {
+    result.content.push_back(
+      Json{{"type", "text"},
+        {"text", (done.empty() ? "Nothing was set:" : "Only what 'set' lists was set; not:") +
+          joined(failures)}});
+    result.is_error = true;
+  }
+  return result;
+}
+
 }  // namespace
 
 void registerDisplayTools(
@@ -456,45 +518,19 @@ void registerDisplayTools(
     });
 
   add(
-    registry, "set_property", "Set a property",
-    "Change one setting of a display or of 'Global Options'; get_display shows each property's "
-    "type and value. Nested ones are 'Parent/Child', such as 'Topic/Reliability Policy'. A "
-    "color is 'r; g; b', a vector {x, y, z}. A new topic makes RViz subscribe.",
+    registry, "set_property", "Set properties",
+    "Change settings of a display or of 'Global Options': one as 'property' and 'value', or "
+    "several as 'properties'. get_display shows each one's type and value. Nested ones are "
+    "'Parent/Child', such as 'Topic/Reliability Policy'. A color is 'r; g; b', a vector "
+    "{x, y, z}. A new topic makes RViz subscribe.",
     objectSchema(
       Json{{"display", displaySchema()}, {"property", Json{{"type", "string"}}},
-        {"value", Json{{"description", "Of the property's type."}}}},
-      {"display", "property", "value"}),
+        {"value", Json{{"description", "Of the property's type."}}},
+        {"properties", Json{{"type", "object"},
+            {"description", "Names and values, as {\"Alpha\": 0.5}."}}}},
+      {"display"}),
     false,
-    [s, history](const Json & arguments) {
-      const auto wanted = stringArgument(arguments, "display");
-      const auto property = stringArgument(arguments, "property");
-      if (!wanted) {
-        return needs("display");
-      }
-      if (!property) {
-        return needs("property");
-      }
-      if (!arguments.contains("value")) {
-        return ToolResult::error("'value' is missing.");
-      }
-      Property * target = nullptr;
-      std::string where = *wanted;
-      if (*wanted == kGlobalOptions) {
-        target = s->root()->subProp(kGlobalOptions);
-      } else {
-        const FoundDisplay found = findOne(s->root(), *wanted);
-        if (!found.display) {
-          return found.failure;
-        }
-        target = found.display;
-        where = found.path;
-      }
-      ToolResult result = setBelow(target, where, *property, arguments["value"]);
-      if (!result.is_error) {
-        changed(*s, *history);
-      }
-      return result;
-    });
+    [s, history](const Json & arguments) {return setProperty(*s, *history, arguments);});
 }
 
 }  // namespace rviz_mcp_server
