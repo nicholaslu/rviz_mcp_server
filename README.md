@@ -154,8 +154,9 @@ panel, and **an agent can too**, with `set_skip_confirmations`; turning it on is
 not itself asked about. It is off when the server starts, is never written to a
 `.rviz` file, and goes off when the server stops or RViz is closed (a server only
 paused, as on an iPad in the background, keeps it). While it is on the panel
-shows a red warning, and RViz also shows one outside the panel. Every change is
-listed with the calls, naming the client that made it or the person.
+shows a red warning, and a message over the 3D view, with a *Turn Off* button,
+says so whether or not the panel is open. Every change is listed with the calls,
+naming the client that made it or the person.
 
 It skips the asking and nothing else: wrong arguments, a frame that is not the
 Fixed Frame, a missing tool and a file that cannot be read or written are refused

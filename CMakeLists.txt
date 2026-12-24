@@ -123,6 +123,7 @@ if(RVIZ_MCP_WITH_RVIZ)
       include/rviz_mcp_server/mcp_panel.hpp
       src/frame_file.cpp
       src/mcp_panel.cpp
+      src/view_notice.cpp
     )
     set_target_properties(rviz_mcp_panel PROPERTIES AUTOMOC ON)
     target_link_libraries(rviz_mcp_panel PUBLIC
@@ -244,6 +245,12 @@ if(BUILD_TESTING)
       if(TARGET frame_file_test)
         target_link_libraries(frame_file_test rviz_mcp_panel)
         target_include_directories(frame_file_test PRIVATE src)
+      endif()
+
+      ament_add_gtest(view_notice_test test/view_notice_test.cpp src/view_notice.cpp)
+      if(TARGET view_notice_test)
+        target_link_libraries(view_notice_test Qt5::Widgets)
+        target_include_directories(view_notice_test PRIVATE src)
       endif()
     endif()
 
