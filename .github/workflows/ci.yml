@@ -51,11 +51,10 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Started by hand only, until ros2-macos-build has a release: what it builds on
-  # is now a CI artifact of that repository, which expires (ci/ros2_macos.env).
+  # What it builds on is a CI artifact of ros2-macos-build, which expires on
+  # 2027-03-18; ci/ros2_macos.env says what to put in its place.
   macos:
     name: Jazzy on macOS
-    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
