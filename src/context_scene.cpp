@@ -109,6 +109,15 @@ public:
     QString problem;
     auto * display = factory().make(id, &problem);
     if (!display) {
+      // MoveIt has a copy of the InteractiveMarkers display in a library of its
+      // own, which then only the loader that loaded that can make: RViz's.
+      display = root()->createDisplay(id);
+      if (std::string(typeid(*display).name()).find("FailedDisplay") != std::string::npos) {
+        delete display;
+        display = nullptr;
+      }
+    }
+    if (!display) {
       if (error) {
         *error = problem.toStdString();
       }

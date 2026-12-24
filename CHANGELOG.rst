@@ -34,6 +34,7 @@ Forthcoming
   2's, whose panel can then cancel it.
 * Displays, tools and panels are not removed, nor a configuration loaded, while a
   dialog is open: what opened it was destroyed, and RViz crashed.
+* ``add_display`` can add InteractiveMarkers where MoveIt is loaded.
 * ``list_panels`` leaves out windows that MoveIt's displays open for themselves.
 
 0.1.0 (2026-12-24)
