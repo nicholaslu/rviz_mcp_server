@@ -16,11 +16,14 @@
 
 #include <functional>
 #include <optional>
+#include <string>
 
 #include <QApplication>  // NOLINT: cpplint cannot handle the include order here
 #include <QDialog>  // NOLINT
+#include <QLabel>  // NOLINT
 #include <QMessageBox>  // NOLINT
 #include <QPushButton>  // NOLINT
+#include <QScrollArea>  // NOLINT
 #include <QWidget>  // NOLINT
 
 #include "confirm_box.hpp"  // NOLINT(build/include_subdir): private to src
@@ -92,6 +95,30 @@ TEST_F(ConfirmBoxTest, AllowingAndTakingItAway)
   take_away();
   EXPECT_EQ(false, answer);
   take_away();  // it is gone, and that is fine
+}
+
+TEST_F(ConfirmBoxTest, ALongMessageIsScrolledAndTheButtonsStayInSight)
+{
+  Confirmation question;
+  question.title = "Let the AI do it?";
+  question.message = "10 steps:";
+  for (int i = 1; i <= 10; ++i) {
+    question.message += "\n" + std::to_string(i) + ". <b>Panel</b>: press " +
+      std::string(200, 'x') + " y";
+  }
+  askInBox(question, &window, &window, [this](bool yes) {answer = yes;});
+  QApplication::processEvents();
+  ASSERT_TRUE(box());
+  auto * scroll = box()->findChild<QScrollArea *>();
+  ASSERT_TRUE(scroll);
+  auto * text = qobject_cast<QLabel *>(scroll->widget());
+  ASSERT_TRUE(text);
+  EXPECT_EQ(Qt::PlainText, text->textFormat());
+  EXPECT_GT(text->height(), scroll->viewport()->height());  // there is more to see
+  EXPECT_LT(box()->height(), 500);
+  EXPECT_TRUE(button(box(), "Allow")->isVisible());
+  button(box(), "Allow")->click();
+  EXPECT_EQ(true, answer);
 }
 
 }  // namespace

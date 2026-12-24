@@ -18,9 +18,12 @@
 #include <utility>
 
 #include <QApplication>  // NOLINT: cpplint cannot handle the include order here
+#include <QGridLayout>  // NOLINT
+#include <QLabel>  // NOLINT
 #include <QMessageBox>  // NOLINT
 #include <QPointer>  // NOLINT
 #include <QPushButton>  // NOLINT
+#include <QScrollArea>  // NOLINT
 #include <QString>  // NOLINT
 #include <QTimer>  // NOLINT
 
@@ -34,6 +37,11 @@ namespace
 // the window's lower edge it is put.
 constexpr int kArmDelayMs = 1500;
 constexpr int kEdgeMargin = 40;
+// A longer message than this is scrolled.
+constexpr int kMostLines = 14;
+constexpr int kMostLetters = 1000;
+constexpr int kScrollWidth = 460;
+constexpr int kScrollHeight = 260;
 
 }  // namespace
 
@@ -47,7 +55,25 @@ std::function<void()> askInBox(
   box->setProperty(kOwnDialog, true);
   box->setTextFormat(Qt::PlainText);  // a path is not markup
   box->setText(QString::fromStdString(question.title));
-  box->setInformativeText(QString::fromStdString(question.message));
+  const QString message = QString::fromStdString(question.message);
+  if (message.count('\n') < kMostLines && message.size() < kMostLetters) {
+    box->setInformativeText(message);
+  } else if (auto * grid = qobject_cast<QGridLayout *>(box->layout())) {
+    // Where the message goes, but with a height that leaves the buttons on the
+    // screen, and a bar that shows there is more.
+    auto * text = new QLabel(message);
+    text->setTextFormat(Qt::PlainText);
+    text->setWordWrap(true);
+    text->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    text->setMargin(6);
+    auto * scroll = new QScrollArea;
+    scroll->setWidget(text);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    scroll->setFixedSize(kScrollWidth, kScrollHeight);
+    grid->addWidget(scroll, 1, grid->columnCount() - 1);
+  }
   auto * allow = box->addButton("Allow", QMessageBox::AcceptRole);
   auto * refuse = box->addButton("Don't Allow", QMessageBox::RejectRole);
   box->setDefaultButton(refuse);
