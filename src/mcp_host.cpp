@@ -83,6 +83,10 @@ bool McpHost::start(const Options & options, std::string * error)
     scene_ = makeContextScene(
       context_, application_.files, {application_.panels, application_.set_panel_visible});
     history_ = registerEditingTools(tools_, *scene_);
+    controls_ = makeContextControls(context_);
+    if (controls_) {
+      registerControlTools(tools_, *controls_);
+    }
     publishing_ = makeContextPublishScene(context_);
     registerPublishTools(tools_, publishing_);
     registerSkipConfirmationsTool(tools_, policy_);

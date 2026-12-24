@@ -85,10 +85,12 @@ if(RVIZ_MCP_WITH_RVIZ)
   # Qt's meta-object compiler is for the panel alone; nothing else declares a
   # signal or a slot.
   add_library(rviz_mcp_tools ${rviz_mcp_core_library_type}
+    src/context_controls.cpp
     src/context_publish.cpp
     src/context_panels.cpp
     src/context_pick.cpp
     src/context_scene.cpp
+    src/control_tools.cpp
     src/display_tools.cpp
     src/pick_tool.cpp
     src/editing_tools.cpp
@@ -97,6 +99,7 @@ if(RVIZ_MCP_WITH_RVIZ)
     src/publish_tools.cpp
     src/rviz_tools.cpp
     src/view_capture.cpp
+    src/window_controls.cpp
   )
 
   target_include_directories(rviz_mcp_tools
@@ -282,6 +285,13 @@ if(BUILD_TESTING)
       if(TARGET confirm_box_test)
         target_link_libraries(confirm_box_test rviz_mcp_core Qt5::Widgets)
         target_include_directories(confirm_box_test PRIVATE src)
+      endif()
+
+      ament_add_gtest(window_controls_test
+        test/window_controls_test.cpp src/window_controls.cpp)
+      if(TARGET window_controls_test)
+        target_link_libraries(window_controls_test rviz_mcp_tools rviz_common::rviz_common)
+        target_include_directories(window_controls_test PRIVATE src)
       endif()
 
       ament_add_gtest(view_notice_test test/view_notice_test.cpp src/view_notice.cpp)
