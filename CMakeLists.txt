@@ -86,12 +86,14 @@ if(RVIZ_MCP_WITH_RVIZ)
   # signal or a slot.
   add_library(rviz_mcp_tools ${rviz_mcp_core_library_type}
     src/context_controls.cpp
+    src/context_markers.cpp
     src/context_publish.cpp
     src/context_panels.cpp
     src/context_pick.cpp
     src/context_scene.cpp
     src/control_tools.cpp
     src/display_tools.cpp
+    src/marker_tools.cpp
     src/pick_tool.cpp
     src/editing_tools.cpp
     src/manifest_types.cpp
@@ -260,6 +262,11 @@ if(BUILD_TESTING)
     if(TARGET manifest_types_test)
       target_link_libraries(manifest_types_test tinyxml2::tinyxml2)
       target_include_directories(manifest_types_test PRIVATE src)
+    endif()
+
+    ament_add_gtest(marker_tools_test test/marker_tools_test.cpp)
+    if(TARGET marker_tools_test)
+      target_link_libraries(marker_tools_test rviz_mcp_tools)
     endif()
 
     ament_add_gtest(publish_tools_test test/publish_tools_test.cpp)

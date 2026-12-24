@@ -87,6 +87,8 @@ bool McpHost::start(const Options & options, std::string * error)
     if (controls_) {
       registerControlTools(tools_, *controls_);
     }
+    markers_ = makeContextMarkers(context_);
+    registerMarkerTools(tools_, *markers_);
     publishing_ = makeContextPublishScene(context_);
     registerPublishTools(tools_, publishing_);
     registerSkipConfirmationsTool(tools_, policy_);

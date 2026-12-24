@@ -74,15 +74,15 @@ TEST(McpHostTest, ServesOnLoopbackAndReportsItself)
   EXPECT_EQ(200, response->status);
   const Json tools = Json::parse(response->body)["result"]["tools"];
 #ifdef RVIZ_NO_QT_WIDGETS
-  ASSERT_EQ(31u, tools.size());  // no panels with controls to read
+  ASSERT_EQ(32u, tools.size());  // no panels with controls to read
 #else
-  ASSERT_EQ(32u, tools.size());
+  ASSERT_EQ(33u, tools.size());
 #endif
   EXPECT_EQ("list_displays", tools[0]["name"]);
   EXPECT_EQ("capture_view", tools[5]["name"]);
   EXPECT_EQ("list_display_classes", tools[6]["name"]);
   const size_t count = tools.size();
-  EXPECT_EQ("load_config", tools[count - 5]["name"]);
+  EXPECT_EQ("list_interactive_markers", tools[count - 5]["name"]);
   EXPECT_EQ("publish_goal_pose", tools[count - 4]["name"]);
   EXPECT_EQ("publish_point", tools[count - 2]["name"]);
   EXPECT_EQ("set_skip_confirmations", tools[count - 1]["name"]);

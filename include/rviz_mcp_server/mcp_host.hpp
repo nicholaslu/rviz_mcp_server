@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "rviz_mcp_server/controls.hpp"
+#include "rviz_mcp_server/markers.hpp"
 #include "rviz_mcp_server/editing_tools.hpp"
 #include "rviz_mcp_server/endpoint.hpp"
 #include "rviz_mcp_server/http_listener.hpp"
@@ -143,6 +144,7 @@ private:
   Executor executor_;
   Application application_;
   std::unique_ptr<Scene> scene_;
+  std::unique_ptr<Markers> markers_;
   std::unique_ptr<Controls> controls_;  // none where there are no widgets
   std::shared_ptr<PublishScene> publishing_;
   /// Off whenever the server is not running.
