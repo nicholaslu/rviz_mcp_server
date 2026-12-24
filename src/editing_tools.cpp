@@ -800,7 +800,8 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
     registry, "save_config", "Save the configuration",
     "Write RViz's configuration to a .rviz file. A new file, or one this server made that "
     "nothing else has changed since, is written without asking. Replacing any other file asks "
-    "the person at RViz first; if they say no, it is left as it was.",
+    "the person at RViz first; if they say no, it is left as it was. While confirmations are "
+    "skipped (set_skip_confirmations) it is replaced at once.",
     objectSchema(Json{{"path", Json{{"type", "string"}}}}, {"path"}), false,
     [s, history](const Json & arguments) {
       std::string path;
@@ -844,6 +845,8 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
       question.message = "An AI agent asks to save the current configuration to\n" + path +
       "\nThis replaces the file that is there.";
       question.otherwise = "A file that does not exist yet can be saved without asking.";
+      question.consequence = "Replaced " + path + ", which was there before.";
+      question.unasked_outcome = "replaced without asking";
       return std::nullopt;
     });
 
@@ -852,7 +855,8 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
     "Open a .rviz file in RViz, replacing its displays, tools, views and global options - and "
     "on the desktop its panels and window layout as well, except the MCP Server panel. The "
     "person at RViz is asked only when RViz has changes that are in no file; save_config to a "
-    "new file first and nothing is lost and nobody is asked.",
+    "new file first and nothing is lost and nobody is asked. While confirmations are skipped "
+    "(set_skip_confirmations) those changes are discarded at once.",
     objectSchema(Json{{"path", Json{{"type", "string"}}}}, {"path"}), false,
     [s, history](const Json & arguments) {
       std::string path;
@@ -896,6 +900,8 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
       question.message =
       "An AI agent asks to replace the displays, tools and views with those of\n" + path +
       "\nRViz has changes that are not saved, and loading loses them. " + s->loadNote();
+      question.consequence = "Changes in RViz that were not saved were discarded.";
+      question.unasked_outcome = "changes discarded without asking";
       question.otherwise =
       "Nothing is lost by saving first: call save_config with a file that does not exist yet, "
       "then load_config again, and tell the person where their changes are.";

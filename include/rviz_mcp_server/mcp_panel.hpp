@@ -88,7 +88,7 @@ private:
   QLineEdit * token_text_ = nullptr;
   QLabel * error_ = nullptr;
   QLabel * status_ = nullptr;
-  QCheckBox * unasked_ = nullptr;
+  QCheckBox * skip_ = nullptr;
   QLabel * warning_ = nullptr;
   /// In RViz's status bar while the switch is on, where a closed panel does
   /// not hide it.

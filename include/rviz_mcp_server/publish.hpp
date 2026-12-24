@@ -72,21 +72,11 @@ public:
   virtual void hide() = 0;
 };
 
-/// Whether the publishing tools send without asking the person at RViz: off
-/// until they or an agent turn it on, and kept nowhere. Main thread only.
-struct PublishPolicy
-{
-  bool without_asking = false;
-};
-
 /// Register publish_goal_pose, publish_pose_estimate and publish_point, each of
-/// which sends one message, after the person at RViz allows it unless `policy`
-/// says not to ask, and set_publish_without_asking, which changes `policy`.
-/// The tools run only while `scene` lives; what takes a question's mark away
-/// may run later, and then does nothing.
-void registerPublishTools(
-  ToolRegistry & tools, const std::shared_ptr<PublishScene> & scene,
-  const std::shared_ptr<PublishPolicy> & policy);
+/// which sends one message, after the person at RViz allows it unless
+/// confirmations are skipped. The tools run only while `scene` lives; what takes
+/// a question's mark away may run later, and then does nothing.
+void registerPublishTools(ToolRegistry & tools, const std::shared_ptr<PublishScene> & scene);
 
 /// The scene behind a running RViz. `context` must outlive it.
 std::unique_ptr<PublishScene> makeContextPublishScene(rviz_common::DisplayContext * context);

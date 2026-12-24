@@ -244,6 +244,7 @@ protected:
     McpEndpoint::Options options;
     options.confirmation_timeout = std::chrono::milliseconds(30);
     McpEndpoint endpoint(options, registry, executor);
+    endpoint.setConfirmationPolicy(policy);
     endpoint.setConfirmer(
       [this](const Confirmation &, std::function<void(bool)> reply) {
         ++asked;
@@ -266,6 +267,7 @@ protected:
       std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
   }
 
+  std::shared_ptr<ConfirmationPolicy> policy = std::make_shared<ConfirmationPolicy>();
   int asked = 0;
   std::optional<bool> answer = false;  // none: nobody is there
   McpEndpoint::Executor executor;
@@ -643,6 +645,61 @@ TEST_F(EditingToolsTest, NobodyAnsweringChangesNothingAndSaysWhatToDo)
     std::string::npos, loading["content"][0]["text"].get<std::string>().find("save_config"));
   EXPECT_TRUE(scene.loaded.empty());
   EXPECT_EQ(2, asked);
+}
+
+TEST_F(EditingToolsTest, SkippingReplacesAFileThatWasThereAndSaysSo)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n  theirs: 1\n");
+  const std::string before = contents(path);
+  policy->skip = true;
+  const Json saved = ask("save_config", path);
+  EXPECT_FALSE(saved["isError"]);
+  EXPECT_EQ(0, asked);
+  EXPECT_NE(before, contents(path));
+  EXPECT_EQ(
+    "skipped: skipping confirmations was on. Replaced " + path + ", which was there before.",
+    saved["structuredContent"]["confirmation"].get<std::string>());
+
+  policy->skip = false;
+  std::ofstream(path) << "theirs again\n";
+  EXPECT_TRUE(ask("save_config", path)["isError"]);
+  EXPECT_EQ(1, asked);
+  EXPECT_EQ("theirs again\n", contents(path));
+}
+
+TEST_F(EditingToolsTest, SkippingDiscardsUnsavedChangesAndSaysSo)
+{
+  const std::string path = file("a.rviz", "Visualization Manager:\n");
+  scene.unsaved_changes = true;
+  policy->skip = true;
+  const Json loaded = ask("load_config", path);
+  EXPECT_FALSE(loaded["isError"]);
+  EXPECT_EQ(0, asked);
+  EXPECT_EQ(path, scene.loaded);
+  EXPECT_NE(
+    std::string::npos,
+    loaded["structuredContent"]["confirmation"].get<std::string>().find("were discarded"));
+}
+
+TEST_F(EditingToolsTest, WhatNeededNoQuestionIsNotCalledSkipped)
+{
+  policy->skip = true;
+  const Json saved = ask("save_config", directory + "/new.rviz");
+  EXPECT_FALSE(saved["isError"]);
+  EXPECT_FALSE(saved["structuredContent"].contains("confirmation"));
+  const Json loaded = ask("load_config", file("a.rviz", "Visualization Manager:\n"));
+  EXPECT_FALSE(loaded["isError"]);
+  EXPECT_FALSE(loaded["structuredContent"].contains("confirmation"));
+}
+
+TEST_F(EditingToolsTest, SkippingStillRefusesAFileThatCannotBeRead)
+{
+  scene.unsaved_changes = true;
+  policy->skip = true;
+  EXPECT_TRUE(ask("load_config", directory + "/none.rviz")["isError"]);
+  EXPECT_TRUE(ask("save_config", "relative.rviz")["isError"]);
+  EXPECT_TRUE(scene.loaded.empty());
+  EXPECT_EQ(0, asked);
 }
 
 }  // namespace rviz_mcp_server

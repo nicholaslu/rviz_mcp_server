@@ -18,6 +18,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -60,6 +61,7 @@ struct CallRecord
   std::string arguments;  // a short rendering, never the full payload
   bool is_error = false;
   std::string outcome;    // as ToolResult has it; empty if ok or error says all
+  std::string unasked;    // as ToolResult has it
   double duration_ms = 0.0;
 };
 
@@ -106,6 +108,11 @@ public:
   /// that a host which cannot ask changes nothing.
   void setConfirmer(Confirmer confirmer);
 
+  /// While `policy` says to skip them, a tool that would ask runs at once, and
+  /// its result and the call log say so. This is the one place that decides,
+  /// so that every tool that asks is covered.
+  void setConfirmationPolicy(std::shared_ptr<const ConfirmationPolicy> policy);
+
   /// Without an executor a tool runs on the calling thread.
   McpEndpoint(Options options, ToolRegistry & tools, Executor executor = nullptr);
 
@@ -145,6 +152,7 @@ private:
   mutable std::mutex observer_mutex_;
   std::atomic<bool> closing_{false};
   Confirmer confirmer_;
+  std::shared_ptr<const ConfirmationPolicy> policy_;
   /// The id of the call whose question is open, and whether its client has
   /// said that it no longer wants the answer.
   std::mutex pending_mutex_;

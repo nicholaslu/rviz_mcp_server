@@ -213,6 +213,12 @@ void McpEndpoint::setConfirmer(Confirmer confirmer)
   confirmer_ = std::move(confirmer);
 }
 
+void McpEndpoint::setConfirmationPolicy(std::shared_ptr<const ConfirmationPolicy> policy)
+{
+  std::lock_guard<std::mutex> lock(observer_mutex_);
+  policy_ = std::move(policy);
+}
+
 void McpEndpoint::setCallObserver(CallObserver observer)
 {
   std::lock_guard<std::mutex> lock(observer_mutex_);
@@ -402,22 +408,51 @@ ToolResult McpEndpoint::runTool(const Tool & tool, const Json & arguments)
   return std::move(*result);
 }
 
+namespace
+{
+
+/// Say in the result, and for the log, that nobody was asked, and what that did.
+void markSkipped(ToolResult & done, const Confirmation & question)
+{
+  std::string said = "skipped: skipping confirmations was on.";
+  if (!question.consequence.empty()) {
+    said += " " + question.consequence;
+  }
+  done.outcome = question.unasked_outcome.empty() ? "not asked" : question.unasked_outcome;
+  done.unasked = question.consequence.empty() ? "Nobody was asked." : question.consequence;
+  if (done.structured.is_object()) {
+    Json structured = done.structured;
+    structured["confirmation"] = said;
+    ToolResult marked = ToolResult::json(structured);
+    marked.outcome = done.outcome;
+    marked.unasked = done.unasked;
+    done = std::move(marked);
+  } else {
+    done.content.push_back(Json{{"type", "text"}, {"text", "Confirmation " + said}});
+  }
+}
+
+}  // namespace
+
 std::optional<ToolResult> McpEndpoint::confirm(
   Tool & tool, const Json & arguments, const Json & id, const std::function<bool()> & gone)
 {
   Confirmer confirmer;
+  std::shared_ptr<const ConfirmationPolicy> policy;
   {
     std::lock_guard<std::mutex> lock(observer_mutex_);
     confirmer = confirmer_;
+    policy = policy_;
   }
   struct Prepared
   {
     Confirmation question;
     std::optional<ToolResult> refusal;
+    bool skipped = false;  // there was a question, and it is not being put
   };
   auto prepared = std::make_shared<Prepared>();
   if (!runOnHost(
-      [prepared, ask = tool.confirmation, arguments]() {
+      [prepared, policy, ask = tool.confirmation, arguments]() {
         const ToolResult failed = guarded(
           [&] {
             prepared->refusal = ask(arguments, prepared->question);
@@ -425,6 +460,10 @@ std::optional<ToolResult> McpEndpoint::confirm(
           });
         if (failed.is_error) {
           prepared->refusal = failed;
+        }
+        if (!prepared->refusal && prepared->question.needed && policy && policy->skip) {
+          prepared->question.needed = false;
+          prepared->skipped = true;
         }
       }))
   {
@@ -437,22 +476,34 @@ std::optional<ToolResult> McpEndpoint::confirm(
     std::string() : " " + prepared->question.otherwise;
   // One task with the handler, so that nothing comes between the two.
   tool.handler =
-    [still = prepared->question.still, note = prepared->question.note, gone,
-      handler = tool.handler](const Json & given) {
+    [prepared, policy, gone, handler = tool.handler](const Json & given) {
+      const Confirmation & question = prepared->question;
       if (gone && gone()) {
         ToolResult left = ToolResult::error(
           "The client stopped waiting, so nothing was done.");
         left.outcome = "cancelled";
         return left;
       }
+      if (prepared->skipped && !policy->skip) {
+        return ToolResult::error(
+          "Skipping confirmations was turned off before this was done, so nothing was done. "
+          "Call again and the person will be asked.");
+      }
+      const auto & still = prepared->skipped && question.still_unasked ?
+        question.still_unasked : question.still;
       if (still) {
         if (auto refusal = still()) {
           return *refusal;
         }
       }
       ToolResult done = handler(given);
-      if (note && !done.is_error) {
-        note(done);
+      if (done.is_error) {
+        return done;
+      }
+      if (prepared->skipped) {
+        markSkipped(done, question);
+      } else if (question.note) {
+        question.note(done);
       }
       return done;
     };
@@ -612,6 +663,7 @@ Json McpEndpoint::callTool(
     arguments.dump(-1, ' ', false, Json::error_handler_t::replace), kArgumentSummaryBytes);
   record.is_error = result.is_error;
   record.outcome = result.outcome;
+  record.unasked = result.unasked;
   record.duration_ms = std::chrono::duration<double, std::milli>(
     std::chrono::steady_clock::now() - started).count();
   CallObserver observer;

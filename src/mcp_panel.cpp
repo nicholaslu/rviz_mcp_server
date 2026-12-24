@@ -266,13 +266,15 @@ McpPanel::McpPanel(QWidget * parent)
     "Every request then needs the token.");
   server_layout->addWidget(network_);
 
-  unasked_ = new QCheckBox("Publish without asking");
-  unasked_->setToolTip(
-    "Goals, pose estimates and points from the AI are sent without asking you. "
-    "The AI can turn this on too. Not saved, and off again when the server stops.");
-  server_layout->addWidget(unasked_);
+  skip_ = new QCheckBox("Skip confirmations");
+  skip_->setToolTip(
+    "Nothing the AI does asks you first: goals, pose estimates and points are sent, files are "
+    "replaced and unsaved changes discarded. The AI can turn this on too. Not saved, and off "
+    "again when the server stops.");
+  server_layout->addWidget(skip_);
   warning_ = new QLabel(
-    "The AI can send goals and points without asking. A robot may move with nobody checking.");
+    "The AI can publish goals, overwrite files and discard unsaved changes without asking. "
+    "A robot may move with nobody checking.");
   warning_->setWordWrap(true);
   warning_->setStyleSheet(kWarningStyle);
   server_layout->addWidget(warning_);
@@ -335,9 +337,9 @@ McpPanel::McpPanel(QWidget * parent)
   connect(toggle_, &QPushButton::toggled, this, &McpPanel::toggleServer);
   // toggled, not clicked: assistive technology toggles without clicking.
   connect(
-    unasked_, &QCheckBox::toggled, this, [this](bool on) {
+    skip_, &QCheckBox::toggled, this, [this](bool on) {
       if (host_) {
-        host_->setPublishWithoutAsking(on);
+        host_->setSkipConfirmations(on);
       }
       showSwitch();
     });
@@ -497,11 +499,11 @@ void McpPanel::showNoCalls()
 
 void McpPanel::showSwitch()
 {
-  const bool on = host_ && host_->publishesWithoutAsking();
-  unasked_->setEnabled(static_cast<bool>(host_));
+  const bool on = host_ && host_->skipsConfirmations();
+  skip_->setEnabled(static_cast<bool>(host_));
   {
-    const QSignalBlocker ours(unasked_);  // showing it is not choosing it
-    unasked_->setChecked(on);
+    const QSignalBlocker ours(skip_);  // showing it is not choosing it
+    skip_->setChecked(on);
   }
   warning_->setVisible(on);
   if (!on) {
@@ -511,7 +513,7 @@ void McpPanel::showSwitch()
   auto * manager = getDisplayContext()->getWindowManager();
   auto * window = manager ? dynamic_cast<QMainWindow *>(manager->getParentWindow()) : nullptr;
   if (!badge_ && window) {
-    badge_ = new QLabel("MCP: publishing without asking");
+    badge_ = new QLabel("MCP: AI acts without asking");
     badge_->setStyleSheet(kWarningStyle);
     window->statusBar()->addPermanentWidget(badge_);
   }
@@ -556,9 +558,9 @@ bool McpPanel::start()
 void McpPanel::stop()
 {
   if (host_) {
-    const bool unasked = host_->publishesWithoutAsking();
+    const bool skipping = host_->skipsConfirmations();
     host_->stop();
-    if (unasked) {
+    if (skipping) {
       showCall(host_->calls().front());  // its listener would be heard too late
     }
     host_.reset();
@@ -609,6 +611,9 @@ void McpPanel::showCall(const CallRecord & record)
     QString("unknown client") : QString::fromStdString(record.client))};
   if (!record.arguments.empty()) {
     details << "Arguments: " + QString::fromStdString(record.arguments);
+  }
+  if (!record.unasked.empty()) {
+    details << "Without asking: " + QString::fromStdString(record.unasked);
   }
   details << "Took: " + QString::number(record.duration_ms, 'f', 0) + " ms";
   for (const auto & detail : details) {

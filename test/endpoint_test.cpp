@@ -534,6 +534,52 @@ TEST_F(ConfirmationTest, WhenNoQuestionIsNeededItRunsUnlessThingsHaveChanged)
   EXPECT_EQ(1, ran);
 }
 
+TEST_F(ConfirmationTest, SkippedItRunsAtOnceAndTheLogSaysSo)
+{
+  auto policy = std::make_shared<ConfirmationPolicy>();
+  policy->skip = true;
+  auto endpoint = make();
+  endpoint.setConfirmationPolicy(policy);
+  endpoint.setConfirmer(answering(false));
+  CallRecord logged;
+  endpoint.setCallObserver([&logged](const CallRecord & record) {logged = record;});
+
+  const Json result = call(endpoint);
+  EXPECT_FALSE(result["isError"]);
+  EXPECT_EQ(1, ran);
+  EXPECT_TRUE(asked.empty());
+  // A tool that says nothing about what skipping it does is covered too.
+  EXPECT_EQ("Confirmation skipped: skipping confirmations was on.", result["content"][1]["text"]);
+  EXPECT_EQ("not asked", logged.outcome);
+  EXPECT_EQ("Nobody was asked.", logged.unasked);
+
+  EXPECT_TRUE(call(endpoint, Json{{"bad", true}})["isError"]);
+  EXPECT_EQ(1, ran);
+
+  policy->skip = false;
+  EXPECT_TRUE(call(endpoint)["isError"]);
+  EXPECT_EQ(1u, asked.size());
+  EXPECT_EQ(1, ran);
+}
+
+TEST_F(ConfirmationTest, SkippingTurnedOffBeforeItRunsDoesNothing)
+{
+  auto policy = std::make_shared<ConfirmationPolicy>();
+  policy->skip = true;
+  int tasks = 0;
+  // Between the task that decides and the task that runs.
+  McpEndpoint endpoint(
+    McpEndpoint::Options{}, tools, [&](std::function<void()> task) {
+      task();
+      if (++tasks == 1) {
+        policy->skip = false;
+      }
+    });
+  endpoint.setConfirmationPolicy(policy);
+  EXPECT_TRUE(call(endpoint)["isError"]);
+  EXPECT_EQ(0, ran);
+}
+
 TEST_F(ConfirmationTest, ArgumentsThatCannotWorkAreRefusedWithoutAsking)
 {
   auto endpoint = make();
