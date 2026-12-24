@@ -39,6 +39,11 @@ std::optional<Image> decodePng(const std::string & png);
 /// Write an image as an RGBA PNG.
 std::string encodePng(const Image & image);
 
+/// Set every pixel's alpha to full, and say whether any was not. A window on
+/// screen takes no notice of alpha, but what is left there, as under a Camera
+/// display's overlay, makes a picture of it see-through.
+bool makeOpaque(Image & image);
+
 /// Shrink to `width` pixels across, keeping the proportions, by averaging the
 /// source pixels each new one covers. An image no wider than `width` is
 /// returned as it is.

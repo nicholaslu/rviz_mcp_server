@@ -223,6 +223,17 @@ TEST(PngImageTest, ScalingKeepsAFlatColourAndTheProportions)
   }
 }
 
+TEST(PngImageTest, MakesASeeThroughPictureOpaque)
+{
+  Image image;
+  image.width = 2;
+  image.height = 1;
+  image.rgba = {150, 160, 170, 64, 10, 20, 30, 255};
+  EXPECT_TRUE(makeOpaque(image));
+  EXPECT_EQ((std::vector<uint8_t>{150, 160, 170, 255, 10, 20, 30, 255}), image.rgba);
+  EXPECT_FALSE(makeOpaque(image));
+}
+
 TEST(PngImageTest, AnImageNoWiderThanTheLimitIsReturnedAsItIs)
 {
   const Image image = gradient(10, 6);

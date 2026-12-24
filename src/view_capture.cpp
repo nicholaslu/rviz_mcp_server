@@ -190,10 +190,11 @@ std::optional<CapturedView> capturePanel(
   view.width = view.full_width;
   view.height = view.full_height;
 
-  if (view.full_width > max_width) {
-    // A picture this code cannot read, say a 16-bit one, is returned whole
-    // rather than not at all; the text then reports the size it really is.
-    if (const auto image = decodePng(view.png)) {
+  // A picture this code cannot read, say a 16-bit one, is returned whole and
+  // as it is rather than not at all; the text then reports the size it has.
+  if (auto image = decodePng(view.png)) {
+    const bool was_see_through = makeOpaque(*image);
+    if (was_see_through || view.full_width > max_width) {
       const Image scaled = scaleToWidth(*image, max_width);
       view.png = encodePng(scaled);
       view.width = scaled.width;

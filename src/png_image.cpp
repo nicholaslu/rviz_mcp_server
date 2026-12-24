@@ -261,6 +261,16 @@ std::vector<Span> spans(int source, int target)
 
 }  // namespace
 
+bool makeOpaque(Image & image)
+{
+  bool changed = false;
+  for (size_t at = 3; at < image.rgba.size(); at += 4) {
+    changed = changed || image.rgba[at] != 255;
+    image.rgba[at] = 255;
+  }
+  return changed;
+}
+
 Image scaleToWidth(const Image & image, int width)
 {
   if (width <= 0 || image.width <= width || image.height <= 0) {
