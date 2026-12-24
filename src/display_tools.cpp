@@ -584,7 +584,8 @@ void registerDisplayTools(
     registry, "add_display", "Add a display",
     "Add a display, enabled by default, or with 'copy_of' duplicate one with all its settings. "
     "With 'topic' alone, the class is the one that shows the topic's message type. 'properties' "
-    "sets others at once, as in {\"Size (m)\": 0.1}. If anything is wrong, nothing is added.",
+    "sets others at once, as in {\"Size (m)\": 0.1}; a map, being sent once, needs "
+    "{\"Topic/Durability Policy\": \"Transient Local\"}. If anything is wrong, nothing is added.",
     objectSchema(
       Json{{"class_id", Json{{"type", "string"},
           {"description", "From list_display_classes, such as 'Grid' or 'Group'."}}},
