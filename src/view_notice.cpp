@@ -17,11 +17,16 @@
 #include <utility>
 
 #include <QEvent>  // NOLINT: cpplint cannot handle the include order here
+#include <QGuiApplication>  // NOLINT
 #include <QHBoxLayout>  // NOLINT
+#include <QLabel>  // NOLINT
+#include <QMouseEvent>  // NOLINT
 #include <QPainter>  // NOLINT
 #include <QPainterPath>  // NOLINT
 #include <QPushButton>  // NOLINT
 #include <QRegion>  // NOLINT
+#include <QSurfaceFormat>  // NOLINT
+#include <QWidget>  // NOLINT
 
 #include "warning_sign.hpp"  // NOLINT(build/include_subdir): private, beside this file
 
@@ -53,16 +58,42 @@ protected:
   }
 };
 
+// The frame around the sign, the words and the button.
+class Frame : public QWidget
+{
+protected:
+  void paintEvent(QPaintEvent * event) override
+  {
+    Q_UNUSED(event);
+    // Opaque: X11 does not blend it with the view. A little of the red in the
+    // window's colour keeps the text as readable as in any of Qt's windows.
+    const QColor red = warningColour(palette());
+    const QColor window = palette().color(QPalette::Window);
+    const auto mix = [](int under, int over) {return under + (over - under) * 15 / 100;};
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(red);
+    painter.setBrush(
+      QColor(
+        mix(window.red(), red.red()), mix(window.green(), red.green()),
+        mix(window.blue(), red.blue())));
+    painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kRadius, kRadius);
+  }
+};
+
 }  // namespace
 
 ViewNotice::ViewNotice(QWindow * view, std::function<void()> turn_off)
-: QWidget(nullptr, Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus), view_(view)
+: QRasterWindow(view), view_(view), content_(std::make_unique<Frame>())
 {
-  setAttribute(Qt::WA_TranslucentBackground);
-  setAttribute(Qt::WA_ShowWithoutActivating);
-  setAttribute(Qt::WA_QuitOnClose, false);  // RViz's window decides that
+  setFlags(Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+#ifdef Q_OS_MACOS
+  QSurfaceFormat blended = requestedFormat();
+  blended.setAlphaBufferSize(8);  // nothing outside the rounded corners
+  setFormat(blended);
+#endif
 
-  auto * layout = new QHBoxLayout(this);
+  auto * layout = new QHBoxLayout(content_.get());
   layout->setContentsMargins(8, 5, 5, 5);
   layout->setSpacing(6);
   sign_ = new Sign;
@@ -70,93 +101,124 @@ ViewNotice::ViewNotice(QWindow * view, std::function<void()> turn_off)
   words_ = new QLabel(kWords);
   layout->addWidget(words_, 0, Qt::AlignVCenter);
   layout->addSpacing(6);
-  auto * button = new QPushButton("Turn Off");
-  button->setFocusPolicy(Qt::NoFocus);
-  layout->addWidget(button, 0, Qt::AlignVCenter);
-  connect(button, &QPushButton::clicked, this, [turn_off = std::move(turn_off)] {turn_off();});
+  button_ = new QPushButton("Turn Off");
+  button_->setFocusPolicy(Qt::NoFocus);
+  layout->addWidget(button_, 0, Qt::AlignVCenter);
+  connect(
+    button_, &QPushButton::clicked, content_.get(),
+    [turn_off = std::move(turn_off)] {turn_off();});
+  connect(qGuiApp, &QGuiApplication::paletteChanged, this, [this] {update();});
 
-  // Into the view. It has to go before the view's window does, which would
-  // otherwise delete this widget's window from under it.
-  winId();
-  windowHandle()->setParent(view);
-  connect(view, &QObject::destroyed, this, [this] {delete this;});
   view->installEventFilter(this);
   place();
   show();
   raise();
 }
 
+ViewNotice::~ViewNotice() = default;
+
 void ViewNotice::place()
 {
   if (!view_) {
     return;
   }
+  // Shown explicitly: a layout leaves out the children of a widget that has
+  // never been shown, unless they are.
   words_->setText(kWords);
   words_->show();
   sign_->show();
-  layout()->activate();
+  button_->show();
+  content_->layout()->invalidate();
+  content_->layout()->activate();
   const int room = view_->width() - 2 * kFromTop;
-  const int excess = sizeHint().width() - room;
+  const int excess = content_->sizeHint().width() - room;
   if (excess > 0) {
     const int left = words_->sizeHint().width() - excess;
     const QString cut = words_->fontMetrics().elidedText(kWords, Qt::ElideRight, left);
     words_->setText(cut);
     words_->setVisible(left > words_->fontMetrics().horizontalAdvance(QChar(0x2026)));
-    layout()->activate();
+    content_->layout()->activate();
     // The button is what has to stay whole.
-    if (sizeHint().width() > view_->width()) {
+    if (content_->sizeHint().width() > view_->width()) {
       sign_->hide();
-      layout()->activate();
+      content_->layout()->activate();
     }
   }
-  // Not move(): to Qt this is a top-level widget, and on X11 it would add the
-  // frame of RViz's window to the position.
-  const QSize size = sizeHint();
+  const QSize size = content_->sizeHint();
+  content_->resize(size);
+  content_->layout()->activate();
   setGeometry(
     qMax(0, (view_->width() - size.width()) / 2), kFromTop, size.width(), size.height());
+  update();
+}
+
+void ViewNotice::showPointer(const QPoint & position, bool here)
+{
+  const bool over = here && button_->geometry().contains(position);
+  button_->setAttribute(Qt::WA_UnderMouse, over);
+  button_->setDown(pressed_ && over);
+  update();
+}
+
+bool ViewNotice::event(QEvent * event)
+{
+  if (event->type() == QEvent::Leave) {
+    showPointer(QPoint(), false);
+  } else if (event->type() == QEvent::ApplicationPaletteChange) {
+    update();
+  }
+  return QRasterWindow::event(event);
 }
 
 bool ViewNotice::eventFilter(QObject * object, QEvent * event)
 {
-  if (object == view_) {
-    if (event->type() == QEvent::Resize) {
-      place();
-    } else if (event->type() == QEvent::Hide) {
-      // Closing RViz's window hides the view. Qt would go on running for as
-      // long as this stayed visible, having no parent widget.
-      hide();
-    } else if (event->type() == QEvent::Show) {
-      show();
-    }
+  if (object == view_ && event->type() == QEvent::Resize) {
+    place();
   }
-  return QWidget::eventFilter(object, event);
+  return QRasterWindow::eventFilter(object, event);
+}
+
+void ViewNotice::mouseMoveEvent(QMouseEvent * event)
+{
+  showPointer(event->pos(), true);
+}
+
+void ViewNotice::mousePressEvent(QMouseEvent * event)
+{
+  pressed_ = event->button() == Qt::LeftButton && button_->geometry().contains(event->pos());
+  showPointer(event->pos(), true);
+}
+
+void ViewNotice::mouseReleaseEvent(QMouseEvent * event)
+{
+  if (event->button() != Qt::LeftButton) {
+    return;
+  }
+  const bool clicked = pressed_ && button_->geometry().contains(event->pos());
+  pressed_ = false;
+  showPointer(event->pos(), true);
+  if (clicked) {
+    button_->click();  // last: it may be the end of this window
+  }
 }
 
 void ViewNotice::paintEvent(QPaintEvent * event)
 {
   Q_UNUSED(event);
-  // Opaque: X11 does not blend it with the view. A little of the red in the
-  // window's colour keeps the text as readable as in any of Qt's windows.
-  const QColor red = warningColour(palette());
-  const QColor window = palette().color(QPalette::Window);
-  const auto mix = [](int under, int over) {return under + (over - under) * 15 / 100;};
   QPainter painter(this);
-  painter.setRenderHint(QPainter::Antialiasing);
-  painter.setPen(red);
-  painter.setBrush(
-    QColor(
-      mix(window.red(), red.red()), mix(window.green(), red.green()),
-      mix(window.blue(), red.blue())));
-  painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kRadius, kRadius);
+  painter.setCompositionMode(QPainter::CompositionMode_Source);
+  painter.fillRect(QRect(QPoint(), size()), Qt::transparent);
+  painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+  content_->render(&painter, QPoint(), QRegion(), QWidget::DrawChildren);
 }
 
 void ViewNotice::resizeEvent(QResizeEvent * event)
 {
-  QWidget::resizeEvent(event);
+  QRasterWindow::resizeEvent(event);
 #ifndef Q_OS_MACOS
   // X11 does not blend a window inside another, so the corners are cut off.
   QPainterPath outline;
-  outline.addRoundedRect(QRectF(rect()), kRadius, kRadius);
+  outline.addRoundedRect(QRectF(QPointF(), QSizeF(size())), kRadius, kRadius);
   setMask(QRegion(outline.toFillPolygon().toPolygon()));
 #endif
 }

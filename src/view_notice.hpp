@@ -16,11 +16,14 @@
 #define VIEW_NOTICE_HPP_
 
 #include <functional>
+#include <memory>
 
-#include <QLabel>  // NOLINT: cpplint cannot handle the include order here
-#include <QPointer>  // NOLINT
-#include <QWidget>  // NOLINT
-#include <QWindow>  // NOLINT
+#include <QPointer>  // NOLINT: cpplint cannot handle the include order here
+#include <QRasterWindow>  // NOLINT
+
+class QLabel;
+class QPushButton;
+class QWidget;
 
 namespace rviz_mcp_server
 {
@@ -32,14 +35,26 @@ namespace rviz_mcp_server
 /// is a native window of its own inside it. It moves, hides and goes full screen
 /// with the view, takes the mouse only where it is, never takes the keyboard,
 /// and is not in what RViz reads back from the view.
-class ViewNotice : public QWidget
+///
+/// It is a QWindow that draws widgets, not a widget: Qt 5 closes the widgets
+/// that are windows one by one when RViz is told to quit, a window inside
+/// another refuses, and RViz's own would then stay open.
+class ViewNotice : public QRasterWindow
 {
 public:
   /// `view` is the window RViz draws in. The notice goes when it does.
   ViewNotice(QWindow * view, std::function<void()> turn_off);
+  ~ViewNotice() override;
+
+  /// The widgets it draws, laid out as they appear. They are never shown.
+  const QWidget * content() const {return content_.get();}
 
 protected:
+  bool event(QEvent * event) override;
   bool eventFilter(QObject * object, QEvent * event) override;
+  void mouseMoveEvent(QMouseEvent * event) override;
+  void mousePressEvent(QMouseEvent * event) override;
+  void mouseReleaseEvent(QMouseEvent * event) override;
   void paintEvent(QPaintEvent * event) override;
   void resizeEvent(QResizeEvent * event) override;
 
@@ -47,9 +62,15 @@ private:
   /// Centre it at the top of the view, its words cut short if the view is narrow.
   void place();
 
+  /// The button as it looks with the pointer at `position`, or gone from it.
+  void showPointer(const QPoint & position, bool here);
+
   QPointer<QWindow> view_;
+  std::unique_ptr<QWidget> content_;
   QWidget * sign_ = nullptr;
   QLabel * words_ = nullptr;
+  QPushButton * button_ = nullptr;
+  bool pressed_ = false;
 };
 
 }  // namespace rviz_mcp_server

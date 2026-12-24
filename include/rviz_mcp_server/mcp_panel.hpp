@@ -20,6 +20,7 @@
 
 #include <QPointer>  // NOLINT: cpplint cannot handle the include order here
 #include <QString>  // NOLINT
+#include <QWindow>  // NOLINT
 
 #include "rviz_common/panel.hpp"
 #include "rviz_mcp_server/mcp_host.hpp"
@@ -91,7 +92,7 @@ private:
   QCheckBox * skip_ = nullptr;
   QWidget * warning_ = nullptr;
   /// Over the 3D view while the switch is on.
-  QPointer<QWidget> notice_;
+  QPointer<QWindow> notice_;
   QLabel * no_calls_ = nullptr;
   QTreeWidget * calls_ = nullptr;
   bool autostart_ = false;
