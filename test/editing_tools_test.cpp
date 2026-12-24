@@ -1455,6 +1455,29 @@ TEST_F(EditingToolsTest, KeepsAPanelWhoseRemovalEndsRViz)
   EXPECT_FALSE(call("edit_panels", Json{{"action", "hide"}, {"panel", "Selector"}}).is_error);
 }
 
+TEST_F(EditingToolsTest, DoesNotTakeAnotherPackagesClassForAPanel)
+{
+  auto edit = [this](const char * action, const char * panel) {
+      return call("edit_panels", Json{{"action", action}, {"panel", panel}});
+    };
+  for (const char * action : {"remove", "hide", "show"}) {
+    EXPECT_TRUE(edit(action, "foo/Views").is_error) << action;
+  }
+  EXPECT_EQ(2u, scene.panel_list.size());
+  EXPECT_TRUE(scene.panel_list[0].visible);
+  EXPECT_EQ(0, scene.changes);
+  EXPECT_FALSE(edit("remove", "rviz_common/Views").is_error);
+  EXPECT_EQ(1u, scene.panel_list.size());
+
+  scene.panel_classes.clear();
+  scene.panel_list = {{"Views", "", true}, {"MCP Server", "", true}};
+  EXPECT_TRUE(edit("hide", "foo/Views").is_error);
+  EXPECT_TRUE(scene.panel_list[0].visible);
+  EXPECT_FALSE(edit("hide", "rviz_common/Views").is_error);
+  EXPECT_FALSE(scene.panel_list[0].visible);
+  EXPECT_TRUE(edit("hide", "rviz_mcp_server/MCP Server").is_error);
+}
+
 }  // namespace
 TEST_F(EditingToolsTest, LoadingWithNothingUnsavedAsksNobody)
 {

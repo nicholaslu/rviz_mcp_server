@@ -438,16 +438,19 @@ ToolResult listPanels(Scene & scene)
 }
 
 /// The panel a call names, by its name, or by its class if one panel is of it.
+/// A class given with its package has to be that class: only without one is
+/// what follows the '/' enough, or "foo/Time" would name RViz's Time panel.
 std::optional<PanelEntry> findPanel(
   const std::vector<PanelEntry> & panels, const std::string & wanted, ToolResult * failure)
 {
   std::vector<PanelEntry> named;
   std::vector<PanelEntry> of_class;
   std::vector<std::string> names;
+  const bool with_package = wanted.find('/') != std::string::npos;
   for (const auto & panel : panels) {
     names.push_back(panel.name);
     const bool of_it = !panel.class_id.empty() &&
-      (panel.class_id == wanted || shortName(panel.class_id) == shortName(wanted));
+      (with_package ? panel.class_id : shortName(panel.class_id)) == wanted;
     if (panel.name == wanted) {
       named.push_back(panel);
     } else if (of_it) {
@@ -512,16 +515,21 @@ ToolResult editPanels(Scene & scene, EditHistory & history, const Json & argumen
     return ToolResult::json(result);
   }
 
+  // A fixed set has names only. They are RViz's own panels and this server's,
+  // so each can be asked for by the class it has on the desktop.
+  auto known = *panels;
+  if (classes.empty()) {
+    for (auto & entry : known) {
+      entry.class_id = entry.name == kOwnPanel ? kOwnPanelClass : "rviz_common/" + entry.name;
+    }
+  }
   ToolResult failure;
-  const auto panel = findPanel(
-    *panels, classes.empty() ? shortName(*wanted) : *wanted, &failure);
+  const auto panel = findPanel(known, *wanted, &failure);
   if (!panel) {
     return failure;
   }
   const bool show = action == "show" || action == "add";
-  if (!show &&
-    (panel->class_id == kOwnPanelClass || (panel->class_id.empty() && panel->name == kOwnPanel)))
-  {
+  if (!show && panel->class_id == kOwnPanelClass) {
     return ToolResult::error(
       "This server runs in that panel, so it is not closed from here: the person at RViz "
       "sees what you do in it.");
