@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -250,16 +251,22 @@ public:
   bool addTool(const std::string & class_id, std::string * error) override
   {
     auto * manager = context_->getToolManager();
-    const QString id = QString::fromStdString(class_id);
-    // ToolManager puts a failed tool on the toolbar for one that will not load.
-    QString problem;
-    std::unique_ptr<rviz_common::Tool> trial(manager->getFactory()->make(id, &problem));
-    if (!trial) {
-      return fail(error, problem.toStdString());
+    rviz_common::Tool * tool = manager->addTool(QString::fromStdString(class_id));
+    // For a tool that will not load, ToolManager puts a stand-in on the toolbar.
+    // Its class is private to rviz_common, so it is known by name; it says why
+    // in its description, which is written for a dialog.
+    if (std::string(typeid(*tool).name()).find("FailedTool") == std::string::npos) {
+      return true;
     }
-    trial.reset();
-    manager->addTool(id);
-    return true;
+    QString why = tool->getDescription();
+    why.replace("<br>", " ").remove("<b>").remove("</b>");
+    for (int i = 0; i < manager->numTools(); ++i) {
+      if (manager->getTool(i) == tool) {
+        manager->removeTool(i);
+        break;
+      }
+    }
+    return fail(error, why.toStdString());
   }
 
   void removeTool(size_t index) override
