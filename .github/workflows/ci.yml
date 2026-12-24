@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 
@@ -93,3 +94,105 @@ jobs:
             ${{ runner.temp }}/ws/build/*/test_results
           retention-days: 7
           if-no-files-found: ignore
+
+  # The Debian packages, one per architecture, built and then checked on images
+  # that have ROS but no RViz. ros:jazzy, not osrf/ros:jazzy-desktop, because
+  # only the former is published for arm64 too.
+  deb:
+    name: Debian package (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    container: ros:jazzy
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: ci/deb_build_deps.sh
+
+      - name: Test and build the package
+        shell: bash
+        run: ci/build_deb.sh deb
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: deb-${{ matrix.arch }}
+          path: deb/*.deb
+          if-no-files-found: error
+
+  deb-check:
+    name: Install the package (${{ matrix.arch }})
+    needs: deb
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    container: ros:jazzy
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: deb-${{ matrix.arch }}
+          path: deb
+
+      - name: Install, run, remove and install again
+        run: ci/check_deb.sh deb/*.deb
+
+  # A version tag makes a draft release with the packages; a person publishes it.
+  # The only job that may write to the repository.
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, deb-check]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The tag is the package's version
+        run: |
+          version=$(sed -n 's|.*<version>\(.*\)</version>.*|\1|p' package.xml)
+          [[ $GITHUB_REF_NAME == "$version" ]] || {
+            echo "::error::tag $GITHUB_REF_NAME, but package.xml says $version"
+            exit 1
+          }
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: deb-*
+          merge-multiple: true
+          path: deb
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd deb && sha256sum -- *.deb > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Debian packages for Ubuntu 24.04 and ROS 2 Jazzy. See the README for installing them." \
+            deb/*.deb deb/SHA256SUMS
