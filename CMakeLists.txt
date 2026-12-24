@@ -242,6 +242,10 @@ if(BUILD_TESTING)
   ament_add_gtest(endpoint_test test/endpoint_test.cpp)
   if(TARGET endpoint_test)
     target_link_libraries(endpoint_test rviz_mcp_core)
+    # What the server says its version is, against package.xml.
+    ament_package_xml()
+    target_compile_definitions(endpoint_test PRIVATE
+      PACKAGE_VERSION="${${PROJECT_NAME}_VERSION}")
   endif()
 
   if(RVIZ_MCP_WITH_RVIZ)

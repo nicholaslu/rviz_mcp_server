@@ -5,8 +5,8 @@
 #   ci/check_deb.sh <package.deb>
 #
 # Installs it with its dependencies, starts RViz with the panel under a virtual
-# display, asks the server for its tools and a picture of the view, then removes
-# the package and installs it twice more.
+# display, asks the server for its version, its tools and a picture of the view,
+# then removes the package and installs it twice more.
 set -euo pipefail
 
 deb=$(readlink -f "${1:?usage: ci/check_deb.sh <package.deb>}")
@@ -17,6 +17,7 @@ apt-get install -y xvfb xauth
 apt-get install -y "$deb"
 dpkg -s "$name" | grep -E '^(Version|Architecture|Depends):'
 files=$(dpkg -L "$name")
+version=$(dpkg-query -W -f='${Version}' "$name")
 
 home=$(mktemp -d)
 mkdir -p "$home/.config/rviz_mcp_server"
@@ -43,20 +44,22 @@ for attempt in range(90):
         time.sleep(1)
 else:
     sys.exit("the panel's server did not answer")
-assert len(tools) == 25, f"{len(tools)} tools"
+assert len(tools) == 34, f"{len(tools)} tools"
+version = post("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "check", "version": "0"}})["serverInfo"]["version"]
+assert version == sys.argv[1], f"the server says it is {version}, the package {sys.argv[1]}"
 time.sleep(3)
 picture = [c for c in post("tools/call", {"name": "capture_view", "arguments": {}})["content"] if c["type"] == "image"]
 size = len(base64.b64decode(picture[0]["data"]))
 assert size > 1000, f"a picture of {size} bytes"
-print(f"25 tools; capture_view gave a picture of {size} bytes")
+print(f"version {version}; {len(tools)} tools; capture_view gave a picture of {size} bytes")
 PY
 # Nothing but ROS itself is sourced, as after an install by hand.
-HOME=$home LIBGL_ALWAYS_SOFTWARE=1 timeout 200 xvfb-run -a bash -c '
+HOME=$home VERSION=${version%%-*} LIBGL_ALWAYS_SOFTWARE=1 timeout 200 xvfb-run -a bash -c '
   source /opt/ros/jazzy/setup.bash
   rviz2 -d "$HOME/panel.rviz" > "$HOME/rviz.log" 2>&1 &
   pid=$!
   trap "kill $pid 2>/dev/null; wait $pid 2>/dev/null || true" EXIT
-  python3 "$HOME/ask.py" || { tail -30 "$HOME/rviz.log"; exit 1; }
+  python3 "$HOME/ask.py" "$VERSION" || { tail -30 "$HOME/rviz.log"; exit 1; }
 '
 
 apt-get remove -y "$name"

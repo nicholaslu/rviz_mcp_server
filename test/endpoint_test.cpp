@@ -121,6 +121,8 @@ TEST_F(EndpointTest, DiscoverAnswersAModernClient)
   EXPECT_EQ("2026-07-28", result["supportedVersions"][0]);
   EXPECT_TRUE(result["capabilities"].contains("tools"));
   EXPECT_EQ("rviz_mcp_server", result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"]);
+  EXPECT_EQ(
+    PACKAGE_VERSION, result["_meta"]["io.modelcontextprotocol/serverInfo"]["version"]);
 }
 
 TEST_F(EndpointTest, ToolsListIsInRegistrationOrderWithAnnotations)
