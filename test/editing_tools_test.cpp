@@ -401,6 +401,12 @@ TEST_F(EditingToolsTest, ListsAndChoosesTools)
   EXPECT_TRUE(call("set_current_tool", Json{{"tool", "Teleport"}}).is_error);
 }
 
+TEST_F(EditingToolsTest, ChoosingAToolWarnsThatTheNextClickMayReachTheRobot)
+{
+  const std::string text = registry.find("set_current_tool")->description;
+  EXPECT_NE(std::string::npos, text.find("next click in the view is sent to the robot")) << text;
+}
+
 TEST_F(EditingToolsTest, ConfigPathsMustBeAbsoluteRvizFiles)
 {
   std::string path;
@@ -436,12 +442,35 @@ TEST_F(EditingToolsTest, SavingAndLoadingAskFirst)
   }
   Confirmation question;
   registry.find("save_config")->confirmation(Json{{"path", path}}, question);
-  EXPECT_NE(std::string::npos, question.message.find("replaces"));
+  EXPECT_EQ("Let the AI replace this file?", question.title);
+  EXPECT_EQ(path, question.message);
   registry.find("load_config")->confirmation(Json{{"path", path}}, question);
-  EXPECT_NE(std::string::npos, question.message.find("NOTE"));
+  EXPECT_EQ("Let the AI open this file? Your unsaved changes will be lost.", question.title);
+  EXPECT_EQ(path, question.message);
   EXPECT_TRUE(
     registry.find("load_config")->confirmation(
       Json{{"path", directory + "/none.rviz"}}, question).has_value());
+}
+
+TEST_F(EditingToolsTest, APathCannotAddLinesToTheQuestion)
+{
+  scene.unsaved_changes = true;
+  const std::string path =
+    file("a\nb\u2028c.rviz", "Visualization Manager:\n  stored: 1\n");
+  for (const char * name : {"save_config", "load_config"}) {
+    Confirmation question;
+    EXPECT_FALSE(
+      registry.find(name)->confirmation(Json{{"path", path}}, question).has_value()) << name;
+    EXPECT_EQ(directory + "/a?b?c.rviz", question.message) << name;
+  }
+}
+
+TEST_F(EditingToolsTest, WhatLoadingMeansIsToldWithTheResult)
+{
+  const ToolResult result =
+    call("load_config", Json{{"path", file("a.rviz", "Visualization Manager:\n")}});
+  ASSERT_FALSE(result.is_error);
+  EXPECT_EQ("NOTE", result.structured["note"]);
 }
 
 TEST_F(EditingToolsTest, TheFileIsUntouchedUnlessTheyAgree)

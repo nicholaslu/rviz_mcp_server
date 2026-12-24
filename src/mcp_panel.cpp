@@ -366,15 +366,11 @@ McpPanel::McpPanel(QWidget * parent)
 
   network_ = new QCheckBox("Allow other computers");
   network_->setToolTip(
-    "Listens on every network interface instead of this computer only. "
-    "Every request then needs the token.");
+    "Let other computers on the network connect. Every connection then needs the token.");
   server_layout->addWidget(network_);
 
   skip_ = new QCheckBox("Skip confirmations");
-  skip_->setToolTip(
-    "Nothing the AI does asks you first: goals, pose estimates and points are sent, files are "
-    "replaced and unsaved changes discarded. The AI can turn this on too. Not saved, and off "
-    "again when the server stops.");
+  skip_->setToolTip("Let the AI act without asking you first. Turns off when the server stops.");
   server_layout->addWidget(skip_);
   warning_ = new QWidget();
   auto * warning_layout = new QHBoxLayout(warning_);
@@ -537,8 +533,8 @@ McpHost::Application McpPanel::application()
         return openKeepingPanel(*frame, *manager, *this, getClassId(), path, error);
       };
     application.files.load_note =
-      "The panels, window and layout become the file's, as with File > Open, and its name the "
-      "window's; this MCP Server panel stays, and the connection with it.";
+      "Panels and layout are the file's too, and saving now writes to it; the MCP Server panel "
+      "is kept.";
   }
   return application;
 }

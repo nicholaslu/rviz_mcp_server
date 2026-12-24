@@ -36,34 +36,21 @@ constexpr size_t kMaxCalls = 500;
 
 const char * McpHost::instructions()
 {
+  // What holds for several tools is said here once; a tool's description keeps
+  // what is needed to decide on that call, as not every client passes this on.
   return
-    "This server reports RViz's own state: what its displays show and why they may not, the "
-    "global options, the TF tree, and the 3D view itself. It can also change what RViz shows: "
-    "add, remove and configure displays, set the view, choose the current tool, and read, save "
-    "and load .rviz files.\n\n"
-    "Three tools reach a robot: publish_goal_pose, publish_pose_estimate and publish_point send "
-    "one message as RViz's toolbar tools do. Each is put to the person at RViz, and nothing is "
-    "sent unless they allow it; use them only when asked to move or localize the robot, and "
-    "with someone there to answer. Success "
-    "means the message was published, not that anything received or accepted it. Nothing else "
-    "here publishes anything.\n\n"
-    "It does not reach topics, services or parameters otherwise. To find "
-    "out why something is not showing, start with list_displays and read the status of the "
-    "display in question, then list_tf_frames if it names a transform.\n\n"
-    "Saving and loading ask the person at RViz only when something could be lost: save_config "
-    "when it would replace a file this server did not make or something else has changed since, "
-    "load_config when RViz has changes that are in no file. Nobody may be there to answer. To "
-    "work without them, save to a new file before loading, and keep saving to files you made."
-    "\n\n"
-    "set_skip_confirmations removes every one of these questions, so that a robot moves, files "
-    "are replaced and unsaved changes are discarded with nobody checking: turn it on only when "
-    "the user asks for that.\n\n"
-    "One thing it cannot tell you. A display that is enabled and subscribed, with status ok, "
-    "but showing 0 messages, may have no data arriving, or may be receiving data that RViz drops "
-    "because the message's frame has no transform to the fixed frame. RViz does not say which, "
-    "and this server cannot see topics. To tell them apart, use a tool that can read the topic: "
-    "whether anything publishes it, and the frame_id of its messages. Then compare that frame "
-    "with list_tf_frames. Do not conclude that nothing is publishing from this server alone.";
+    "RViz's own state: its displays and why they may not show, the global options, the TF "
+    "tree and the 3D view. You can also change the displays, the view and the current tool, "
+    "and read, save and load .rviz files. Topics, services and parameters are out of reach. To "
+    "find out why something is not showing, start with list_displays, then list_tf_frames if "
+    "a status names a transform.\n\n"
+    "Only publish_goal_pose, publish_pose_estimate and publish_point send anything out of "
+    "RViz, and they reach a robot.\n\n"
+    "The person at RViz is asked before each of those, before save_config replaces a file "
+    "this server did not make or that changed since, and before load_config discards unsaved "
+    "changes. No answer in two minutes counts as no, and nobody may be there: to work "
+    "unattended, save to a new file before loading and keep saving to files you made. "
+    "set_skip_confirmations removes all these questions.";
 }
 
 McpHost::McpHost(

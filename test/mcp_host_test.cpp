@@ -339,11 +339,14 @@ TEST(McpHostTest, RefusesToStartWithoutRViz)
   EXPECT_FALSE(error.empty());
 }
 
-TEST(McpHostTest, TheInstructionsNameWhatTheServerCannotSee)
+TEST(McpHostTest, TheInstructionsSayWhatIsTrueOfSeveralTools)
 {
   const std::string text = McpHost::instructions();
-  EXPECT_NE(std::string::npos, text.find("cannot tell you"));
-  EXPECT_NE(std::string::npos, text.find("frame_id"));
+  for (const char * said : {"out of reach", "reach a robot", "two minutes",
+      "set_skip_confirmations"})
+  {
+    EXPECT_NE(std::string::npos, text.find(said)) << said;
+  }
 }
 
 }  // namespace

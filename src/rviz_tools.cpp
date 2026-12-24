@@ -410,12 +410,12 @@ void registerRvizTools(ToolRegistry & registry, DisplayContext * context)
   registry.add(
     makeTool(
       "list_displays", "List displays",
-      "List every display in RViz with whether it is enabled and its status: the worst level "
-      "(ok, warning, error) and each message, such as 'No transform from [laser] to [map]'. "
-      "Start here to find out why something is not showing. A display that is enabled with "
-      "status ok but shows 0 messages is not proof that all is well, and not proof that nothing "
-      "is publishing: RViz drops messages whose frame has no transform to the fixed frame "
-      "without saying so. See the server instructions.",
+      "Every display, whether it is enabled, and its status (ok, warning, error) with each "
+      "message, such as 'No transform from [laser] to [map]'. Start here when something is not "
+      "showing. Enabled with status ok but 0 messages proves neither that all is well nor that "
+      "nothing is publishing: RViz silently drops messages whose frame has no transform to the "
+      "fixed frame, and this server cannot see topics. Before concluding, check the topic's "
+      "publishers and frame_id with another tool and compare with list_tf_frames.",
       noArguments(), true,
       [context](const Json &) {
         Json displays = Json::array();
@@ -440,12 +440,11 @@ void registerRvizTools(ToolRegistry & registry, DisplayContext * context)
   registry.add(
     makeTool(
       "get_display", "Get a display",
-      "Everything one display holds: its status messages and its whole property tree, each "
-      "property with its name, type, value and description. Name the display by its name, or by "
-      "its path ('Group/Name') if two displays share a name.",
+      "One display's status and whole property tree, with each property's type, value and "
+      "description.",
       Json{{"type", "object"},
         {"properties", Json{{"display",
-            Json{{"type", "string"}, {"description", "The display's name or path."}}}}},
+            Json{{"type", "string"}, {"description", "Name, or path 'Group/Name'."}}}}},
         {"required", Json::array({"display"})},
         {"additionalProperties", false}},
       true,
@@ -469,20 +468,19 @@ void registerRvizTools(ToolRegistry & registry, DisplayContext * context)
   registry.add(
     makeTool(
       "get_global_options", "Get the global options",
-      "RViz's global options: the fixed frame, the background colour, the frame rate and the "
-      "default light, with the global status, which says whether the fixed frame exists.",
+      "Fixed frame, background color, frame rate and default light, and the global status, which "
+      "says whether the fixed frame exists.",
       noArguments(), true,
       [context](const Json &) {return ToolResult::json(globalOptionsJson(context));}));
 
   registry.add(
     makeTool(
       "set_fixed_frame", "Set the fixed frame",
-      "Change the frame RViz draws everything relative to. This changes only the picture: "
-      "nothing is published and no robot moves. The global status follows on RViz's next "
-      "frame, so read it again with get_global_options to see whether the frame exists.",
+      "Change the fixed frame; only the picture changes. The global status follows on the next "
+      "frame: check it with get_global_options.",
       Json{{"type", "object"},
         {"properties", Json{{"frame",
-            Json{{"type", "string"}, {"description", "The frame's name, such as 'map'."}}}}},
+            Json{{"type", "string"}, {"description", "Such as 'map'."}}}}},
         {"required", Json::array({"frame"})},
         {"additionalProperties", false}},
       false,
@@ -509,21 +507,20 @@ void registerRvizTools(ToolRegistry & registry, DisplayContext * context)
   registry.add(
     makeTool(
       "list_tf_frames", "List the TF frames",
-      "The transform frames RViz knows, each with its parent (null for the root of a tree) and "
-      "whether a transform from it to the fixed frame exists, with the reason when it does not. "
-      "Two trees that are not joined, or a frame missing from the list, is why a display "
-      "reports 'No transform from [a] to [b]'.",
+      "TF frames with their parents (null at the root of a tree) and whether each has a transform "
+      "to the fixed frame, with the reason if not. Unjoined trees or a missing frame explain 'No "
+      "transform from [a] to [b]'.",
       noArguments(), true,
       [context](const Json &) {return ToolResult::json(tfFramesJson(context));}));
 
   registry.add(
     makeTool(
       "capture_view", "Capture the 3D view",
-      "A picture of RViz's 3D view as it is now, as a PNG.",
+      "A PNG of the 3D view as it is now.",
       Json{{"type", "object"},
         {"properties", Json{{"max_width", Json{{"type", "integer"}, {"minimum", 64},
               {"maximum", 4096}, {"default", 1280},
-              {"description", "Scale the picture down to at most this many pixels wide."}}}}},
+              {"description", "Scale down to at most this width."}}}}},
         {"additionalProperties", false}},
       true,
       [context](const Json & arguments) {

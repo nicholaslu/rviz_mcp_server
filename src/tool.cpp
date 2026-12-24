@@ -111,20 +111,16 @@ void registerSkipConfirmationsTool(
   tool.name = "set_skip_confirmations";
   tool.title = "Skip confirmations";
   tool.description =
-    "Turn off (enabled: true) or restore (enabled: false) every question this server puts to "
-    "the person at RViz. While it is on, publish_goal_pose, publish_pose_estimate and "
-    "publish_point send at once and a robot may move with nobody checking, save_config "
-    "replaces existing files and load_config discards changes that are not saved. None of "
-    "that can be undone. Do not turn it on unless the user has asked you to: it is not a way "
-    "round a person who declined or has not answered. Turn it off again when what needed it "
-    "is done. It is off when the server starts, is not saved, goes off when the server stops, "
-    "and the person sees it at RViz and can turn it off. Leave enabled out to only learn how "
-    "it is.";
+    "Skip (enabled: true) or restore (false) the questions put to the person at RViz; without "
+    "enabled, only report. While skipped, robot messages are sent, files replaced and unsaved "
+    "changes discarded with nobody checking, and none of that can be undone. Turn it on only "
+    "when the user asks, never to get around a refusal or an unanswered question, and turn it "
+    "off when done.";
   tool.input_schema = Json{
     {"type", "object"},
     {"properties", Json{{"enabled", Json{
           {"type", "boolean"},
-          {"description", "True to skip the questions, false to ask again."}}}}},
+          {"description", "True skips the questions."}}}}},
     {"additionalProperties", false},
   };
   tool.read_only = false;
