@@ -290,8 +290,10 @@ Choice chooseClass(Scene & scene, const std::string & class_id, const std::strin
   } else if (!choice.reads_type && !through_transport && !candidates.empty()) {
     // Said, not refused: any topic can be typed into the panel too, and the
     // display's status tells whether it can show it.
-    choice.note = choice.class_id + " does not say it shows " + listed(types) + ", which '" +
-      topic + "' carries (" + listed(candidates) + " does); see its status.";
+    // Its status says nothing of this: it stays ok, with no message counted.
+    choice.note = "'" + topic + "' carries " + listed(types) + ", which " + choice.class_id +
+      " does not say it shows (these do: " + listed(candidates) +
+      "); if its status counts no messages, that is why.";
   }
   return choice;
 }
