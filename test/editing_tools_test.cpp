@@ -514,6 +514,27 @@ TEST_F(EditingToolsTest, DoesNotGuessBetweenClassesOrTypes)
 
 /// Any topic can be typed into any display in the panel; the status says what
 /// comes of it.
+TEST_F(EditingToolsTest, NamesTheClassesOfThatNameWhenOneIsAskedForWrongly)
+{
+  const auto misplaced = call("add_display", Json{{"class_id", "rviz_default_plugins/Group"}});
+  EXPECT_TRUE(misplaced.is_error);
+  EXPECT_NE(std::string::npos, text(misplaced).find("Did you mean rviz_common/Group?"));
+
+  scene.more_classes = {{"rviz_default_plugins/Image", "", {}}};
+  const auto two = call("add_display", Json{{"class_id", "Image"}});
+  EXPECT_TRUE(two.is_error);
+  EXPECT_NE(
+    std::string::npos,
+    text(two).find("Did you mean test/Image, rviz_default_plugins/Image?"));
+
+  // Nothing that only looks like it.
+  const auto near = call("add_display", Json{{"class_id", "rviz_common/Grou"}});
+  EXPECT_TRUE(near.is_error);
+  EXPECT_EQ(std::string::npos, text(near).find("Did you mean"));
+  EXPECT_EQ(1, scene.group.numDisplays());
+  EXPECT_EQ(0, scene.changes);
+}
+
 TEST_F(EditingToolsTest, NotesATypeTheClassDoesNotNameRatherThanRefuse)
 {
   const auto other = call("add_display", Json{{"topic", "/cloud"}, {"class_id", "Camera"}});

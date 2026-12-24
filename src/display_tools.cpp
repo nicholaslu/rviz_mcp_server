@@ -233,8 +233,18 @@ Choice chooseClass(Scene & scene, const std::string & class_id, const std::strin
   if (!class_id.empty()) {
     const auto resolved = resolveClass(class_id, ids);
     if (!resolved) {
+      // Those of that name, in another package or more than one: said, and left
+      // to be asked for again rather than taken.
+      const std::string name = class_id.substr(class_id.rfind('/') + 1);
+      std::vector<std::string> same;
+      for (const auto & id : ids) {
+        if (id.substr(id.rfind('/') + 1) == name) {
+          same.push_back(id);
+        }
+      }
       choice.failure = ToolResult::error(
-        "No display class '" + class_id + "'; see list_display_classes.");
+        "No display class '" + class_id + "'. " +
+        (same.empty() ? "See list_display_classes." : "Did you mean " + listed(same) + "?"));
       return choice;
     }
     choice.class_id = *resolved;
