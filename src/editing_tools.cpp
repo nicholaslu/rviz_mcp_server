@@ -241,7 +241,7 @@ ToolResult setBelow(
 
 Json displaySchema()
 {
-  return Json{{"type", "string"}, {"description", "The display's name or path."}};
+  return Json{{"type", "string"}, {"description", "Name, or path 'Group/Name'."}};
 }
 
 Json objectSchema(Json properties, std::vector<std::string> required = {})
@@ -457,7 +457,7 @@ std::optional<std::string> setPropertyValue(Property * property, const Json & va
       parsed = properties::parseColor(QString::fromStdString(value.get<std::string>()));
     }
     if (!parsed.isValid()) {
-      return "a colour is a string 'r; g; b' with each from 0 to 255.";
+      return "a color is a string 'r; g; b' with each from 0 to 255.";
     }
     color->setColor(parsed);
     return std::nullopt;
@@ -554,7 +554,7 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "list_display_classes", "List display classes",
-    "The kinds of display that add_display can add, with what each shows.",
+    "The kinds of display add_display can add, and what each shows.",
       objectSchema(Json::object()), true,
     [s](const Json &) {
       Json classes = Json::array();
@@ -566,11 +566,10 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "add_display", "Add a display",
-    "Add a display to RViz, enabled unless said otherwise. Give it a topic afterwards with "
-    "set_property (property 'Topic').",
+    "Add a display, enabled by default. Set its topic with set_property 'Topic'.",
     objectSchema(
       Json{{"class_id", Json{{"type", "string"},
-          {"description", "From list_display_classes; 'Grid' is enough if unambiguous."}}},
+          {"description", "From list_display_classes; 'Grid' will do if unambiguous."}}},
         {"name", Json{{"type", "string"}}}, {"enabled", Json{{"type", "boolean"}}}},
       {"class_id"}),
     false,
@@ -619,7 +618,7 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "remove_display", "Remove a display",
-    "Remove a display (a group goes with everything in it). Its settings are lost.",
+    "Remove a display (a group with its contents). Its settings are lost.",
     objectSchema(Json{{"display", displaySchema()}}, {"display"}), false,
     [s, history](const Json & arguments) {
       const auto wanted = stringArgument(arguments, "display");
@@ -647,7 +646,7 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "set_display_enabled", "Enable or disable a display",
-    "Turn a display on or off, as its checkbox does.",
+    "Turn a display on or off.",
     objectSchema(
       Json{{"display", displaySchema()}, {"enabled", Json{{"type", "boolean"}}}},
       {"display", "enabled"}),
@@ -673,13 +672,12 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "set_property", "Set a property",
-    "Change one setting of a display, or of 'Global Options': its topic, colour, size and so on. "
-    "get_display shows each property with its type and value. A property under another is "
-    "'Parent/Child', such as 'Topic/Reliability Policy'. A colour is 'r; g; b', a vector "
-    "{x, y, z}. Changing a topic makes RViz subscribe; nothing is ever published.",
+    "Change one setting of a display or of 'Global Options'; get_display shows each property's "
+    "type and value. Nested ones are 'Parent/Child', such as 'Topic/Reliability Policy'. A "
+    "color is 'r; g; b', a vector {x, y, z}. A new topic makes RViz subscribe.",
     objectSchema(
       Json{{"display", displaySchema()}, {"property", Json{{"type", "string"}}},
-        {"value", Json{{"description", "Of the kind the property holds."}}}},
+        {"value", Json{{"description", "Of the property's type."}}}},
       {"display", "property", "value"}),
     false,
     [s, history](const Json & arguments) {
@@ -715,16 +713,14 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "get_view", "Get the view",
-    "The current view: its type, camera settings (distance, yaw, pitch, focal point and the "
-    "like), the types that can be chosen and the saved views.",
+    "The current view's type and camera settings, the view types and the saved views.",
     objectSchema(Json::object()), true,
     [s](const Json &) {return ToolResult::json(viewJson(*s));});
 
   add(
     registry, "set_view", "Set the view",
-    "Choose the view type and set its camera settings, by the names get_view shows, such as "
-    "{\"Distance\": 8, \"Pitch\": 1.2, \"Focal Point\": {\"x\": 1, \"y\": 0, "
-    "\"z\": 0}}. Only the picture changes.",
+    "Set the view type and camera settings, by the names get_view shows, such as {\"Distance\": "
+    "8, \"Focal Point\": {\"x\": 1, \"y\": 0, \"z\": 0}}.",
     objectSchema(
       Json{{"class_id", Json{{"type", "string"}}}, {"properties", Json{{"type", "object"}}}}),
     false,
@@ -732,7 +728,7 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "list_tools", "List tools",
-    "RViz's tools (Interact, Move Camera, 2D Goal Pose and so on) and which is current.",
+    "RViz's toolbar tools and which is current.",
     objectSchema(Json::object()), true,
     [s](const Json &) {
       Json tools = Json::array();
@@ -745,11 +741,11 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "set_current_tool", "Choose the current tool",
-    "Make a tool current, as clicking it in the toolbar does. It publishes nothing by itself: "
-    "a tool such as 2D Goal Pose or Publish Point acts when the person clicks in the 3D view, "
-    "and what they click then is sent to the robot. Say so before choosing one of those.",
+    "Make a toolbar tool current. This publishes nothing, but with 2D Goal Pose, 2D Pose "
+    "Estimate or Publish Point the user's next click in the view is sent to the robot, so tell "
+    "them first.",
     objectSchema(
-      Json{{"tool", Json{{"type", "string"}, {"description", "A name or class from list_tools."}}}},
+      Json{{"tool", Json{{"type", "string"}, {"description", "Name or class from list_tools."}}}},
       {"tool"}),
     false,
     [s](const Json & arguments) {
@@ -774,8 +770,8 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "read_config", "Read a configuration",
-    "Without 'path', the configuration RViz has now, in .rviz format, and the file being worked "
-    "on. With 'path', the contents of that .rviz file. Nothing changes.",
+    "The configuration RViz has now, in .rviz format, and its file; with 'path', that file's "
+    "contents.",
     objectSchema(Json{{"path", Json{{"type", "string"}}}}), true,
     [s](const Json & arguments) {
       if (!arguments.contains("path")) {
@@ -799,10 +795,7 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "save_config", "Save the configuration",
-    "Write RViz's configuration to a .rviz file. A new file, or one this server made that "
-    "nothing else has changed since, is written without asking. Replacing any other file asks "
-    "the person at RViz first; if they say no, it is left as it was. While confirmations are "
-    "skipped (set_skip_confirmations) it is replaced at once.",
+    "Save RViz's configuration to a .rviz file.",
     objectSchema(Json{{"path", Json{{"type", "string"}}}}, {"path"}), false,
     [s, history](const Json & arguments) {
       std::string path;
@@ -852,11 +845,8 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "load_config", "Load a configuration",
-    "Open a .rviz file in RViz, replacing its displays, tools, views and global options - and "
-    "on the desktop its panels and window layout as well, except the MCP Server panel. The "
-    "person at RViz is asked only when RViz has changes that are in no file; save_config to a "
-    "new file first and nothing is lost and nobody is asked. While confirmations are skipped "
-    "(set_skip_confirmations) those changes are discarded at once.",
+    "Open a .rviz file, replacing displays, tools, views and global options; on the desktop, "
+    "panels and window layout too, but not the MCP Server panel.",
     objectSchema(Json{{"path", Json{{"type", "string"}}}}, {"path"}), false,
     [s, history](const Json & arguments) {
       std::string path;

@@ -45,7 +45,7 @@ const Words & words(PublishKind kind)
   static const Words goal{
     "2D Goal Pose", "publish_goal_pose", "Send a navigation goal",
     "Let the AI send a navigation goal? The robot may move.",
-    "Send a navigation goal, as clicking with RViz's 2D Goal Pose tool does."};
+    "Send a navigation goal, as RViz's 2D Goal Pose tool does."};
   static const Words estimate{
     "2D Pose Estimate", "publish_pose_estimate", "Set the robot's pose estimate",
     "Let the AI set the robot's pose estimate? Navigation may act on it.",
@@ -53,7 +53,7 @@ const Words & words(PublishKind kind)
   static const Words point{
     "Publish Point", "publish_point", "Publish a clicked point",
     "Let the AI publish a clicked point? The robot may move in response.",
-    "Send a point, as clicking with RViz's Publish Point tool does."};
+    "Send a point, as RViz's Publish Point tool does."};
   switch (kind) {
     case PublishKind::goal_pose: return goal;
     case PublishKind::pose_estimate: return estimate;
@@ -190,32 +190,25 @@ void add(
   const Words & said = words(kind);
 
   Json properties{
-    {"x", numberProperty("Metres, in the frame given.")},
-    {"y", numberProperty("Metres, in the frame given.")},
+    {"x", numberProperty("Meters.")},
+    {"y", numberProperty("Meters.")},
     {"frame", Json{
         {"type", "string"},
-        {"description",
-          "The frame the coordinates are in. It must be RViz's Fixed Frame, as "
-          "get_global_options reports it."}}},
+        {"description", "Must be RViz's Fixed Frame (see get_global_options)."}}},
   };
   if (is_point) {
-    properties["z"] = numberProperty("Metres, in the frame given.");
+    properties["z"] = numberProperty("Meters.");
   } else {
     properties["yaw"] = numberProperty(
-      "Heading in radians, counterclockwise from the frame's x axis.");
+      "Radians, counterclockwise from the frame's x axis.");
   }
 
   Tool tool;
   tool.name = said.name;
   tool.title = said.title;
   tool.description = std::string(said.about) +
-    " This reaches the robot. The person at RViz is asked every time, shown the topic, the "
-    "frame and the position, and nothing is sent unless they allow that one message; do not "
-    "call it when nobody is there to answer. Only while confirmations are skipped (see "
-    "set_skip_confirmations) is it sent at once, with nobody checking. The topic and "
-    "settings are those of the tool in "
-    "RViz's toolbar. Success means only that the message was published: not that anything "
-    "received it, accepted it, or that a robot will get there.";
+    " This reaches the robot: use it only when the user asks to move or localize the robot. "
+    "Success means only that the message was published.";
   tool.input_schema = Json{
     {"type", "object"}, {"properties", std::move(properties)},
     {"required", Json::array({"x", "y", is_point ? "z" : "yaw", "frame"})},

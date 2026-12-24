@@ -650,6 +650,24 @@ TEST_F(PublishToolsTest, TheToolsSayThatTheyReachOutside)
   }
 }
 
+TEST_F(PublishToolsTest, EachToolSaysWhatItMustEvenWithoutTheServersInstructions)
+{
+  auto says = [this](const char * tool, std::initializer_list<const char *> words) {
+      const std::string text = registry_.find(tool)->description;
+      for (const char * word : words) {
+        EXPECT_NE(std::string::npos, text.find(word)) << tool << ": " << word << " in " << text;
+      }
+    };
+  for (const char * tool : {"publish_goal_pose", "publish_pose_estimate", "publish_point"}) {
+    says(
+      tool, {"reaches the robot", "only when the user asks to move or localize the robot",
+        "only that the message was published"});
+  }
+  says(
+    "set_skip_confirmations",
+    {"only when the user asks", "a refusal or an unanswered question", "turn it off when done"});
+}
+
 TEST_F(PublishToolsTest, ItAsksUntilTheSwitchIsTurned)
 {
   const Json how = call("set_skip_confirmations", Json::object()).get();

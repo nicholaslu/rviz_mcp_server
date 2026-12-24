@@ -195,6 +195,18 @@ TEST(ViewCaptureTest, RefusesWhatIsNotAPng)
   EXPECT_FALSE(pngSize(empty, &width, &height));
 }
 
+TEST(ToolTextTest, ListingDisplaysSaysWhatNoMessagesDoNotProve)
+{
+  ToolRegistry registry;
+  registerRvizTools(registry, nullptr);  // nothing is read until a tool is called
+  const std::string text = registry.find("list_displays")->description;
+  for (const char * said : {"0 messages", "nor that nothing is publishing", "frame_id",
+      "list_tf_frames"})
+  {
+    EXPECT_NE(std::string::npos, text.find(said)) << said << " in " << text;
+  }
+}
+
 TEST(PanelIconTest, TheIconDrawsSomething)
 {
   // RViz shows this beside the panel's name; an icon Qt cannot draw would fall

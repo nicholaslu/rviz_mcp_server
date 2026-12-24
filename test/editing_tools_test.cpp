@@ -401,6 +401,12 @@ TEST_F(EditingToolsTest, ListsAndChoosesTools)
   EXPECT_TRUE(call("set_current_tool", Json{{"tool", "Teleport"}}).is_error);
 }
 
+TEST_F(EditingToolsTest, ChoosingAToolWarnsThatTheNextClickMayReachTheRobot)
+{
+  const std::string text = registry.find("set_current_tool")->description;
+  EXPECT_NE(std::string::npos, text.find("next click in the view is sent to the robot")) << text;
+}
+
 TEST_F(EditingToolsTest, ConfigPathsMustBeAbsoluteRvizFiles)
 {
   std::string path;
