@@ -47,6 +47,7 @@ using TestApplication = QApplication;
 #include "rviz_common/properties/vector_property.hpp"
 #include "rviz_mcp_server/editing_tools.hpp"
 #include "rviz_mcp_server/endpoint.hpp"
+#include "rviz_mcp_server/rviz_tools.hpp"
 
 namespace rviz_mcp_server
 {
@@ -109,6 +110,10 @@ public:
 
   void initialize(rviz_common::DisplayContext *) override {}
   void setTopic(const QString & name, const QString &) override {topic->setString(name);}
+  void onEnableChanged() override {running = isEnabled(); ++switched;}
+
+  int switched = 0;
+  bool running = false;
 };
 
 /// A display with no setting for a topic.
@@ -564,6 +569,76 @@ TEST_F(EditingToolsTest, RenamesWithoutSharingAName)
     .structured["name"]);
   EXPECT_TRUE(call("rename_display", Json{{"display", "Nope"}, {"name", "x"}}).is_error);
   EXPECT_TRUE(call("rename_display", Json{{"display", "Cloud2"}, {"name", ""}}).is_error);
+}
+
+TEST_F(EditingToolsTest, MovesADisplayInOrderAndBetweenGroups)
+{
+  call("add_display", Json{{"class_id", "Fake"}, {"name", "A"}});
+  call("add_display", Json{{"class_id", "Group"}, {"name", "G"}});
+  call("add_display", Json{{"class_id", "Fake"}, {"name", "B"}, {"group", "G"}});
+  const auto paths = [this] {
+      std::vector<std::string> list;
+      for (const auto & entry : collectDisplays(&scene.group)) {
+        list.push_back(entry.path);
+      }
+      return list;
+    };
+  using Paths = std::vector<std::string>;
+  ASSERT_EQ((Paths{"Cloud", "A", "G", "G/B"}), paths());
+
+  auto moved = call("move_display", Json{{"display", "A"}, {"index", 0}});
+  ASSERT_FALSE(moved.is_error) << text(moved);
+  EXPECT_EQ((Paths{"A", "Cloud", "G", "G/B"}), paths());
+  EXPECT_EQ(Json(paths()), moved.structured["displays"]);
+
+  moved = call("move_display", Json{{"display", "Cloud"}, {"group", "G"}, {"index", 0}});
+  EXPECT_EQ("G/Cloud", moved.structured["moved"]);
+  EXPECT_EQ((Paths{"A", "G", "G/Cloud", "G/B"}), paths());
+
+  // To the end of where it is, however far the index points.
+  call("move_display", Json{{"display", "G/Cloud"}, {"index", 99}});
+  EXPECT_EQ((Paths{"A", "G", "G/B", "G/Cloud"}), paths());
+
+  moved = call("move_display", Json{{"display", "G/B"}, {"group", ""}});
+  EXPECT_EQ("B", moved.structured["moved"]);
+  EXPECT_EQ((Paths{"A", "G", "G/Cloud", "B"}), paths());
+  EXPECT_EQ(7, scene.changes);
+}
+
+TEST_F(EditingToolsTest, FollowsTheGroupADisplayIsMovedInto)
+{
+  call("add_display", Json{{"class_id", "Group"}, {"name", "Off"}, {"enabled", false}});
+  call("set_display_enabled", Json{{"display", "Cloud"}, {"enabled", true}});
+  const int before = display->switched;
+
+  auto moved = call("move_display", Json{{"display", "Cloud"}, {"group", "Off"}});
+  EXPECT_EQ(false, moved.structured["enabled"]);
+  EXPECT_EQ(before + 1, display->switched);
+  EXPECT_FALSE(display->running);
+
+  moved = call("move_display", Json{{"display", "Off/Cloud"}, {"group", ""}});
+  EXPECT_EQ(true, moved.structured["enabled"]);
+  EXPECT_EQ(before + 2, display->switched);
+  EXPECT_TRUE(display->running);
+}
+
+TEST_F(EditingToolsTest, RefusesAMoveThatCannotBe)
+{
+  call("add_display", Json{{"class_id", "Group"}, {"name", "Outer"}});
+  call("add_display", Json{{"class_id", "Group"}, {"name", "Inner"}, {"group", "Outer"}});
+  for (const Json & arguments : {
+        Json{{"display", "Outer"}, {"group", "Outer"}},
+        Json{{"display", "Outer"}, {"group", "Outer/Inner"}},
+        Json{{"display", "Cloud"}, {"group", "Nope"}},
+        Json{{"display", "Outer"}, {"group", "Cloud"}},
+        Json{{"display", "Cloud"}, {"index", -1}},
+        Json{{"display", "Cloud"}, {"index", "first"}},
+        Json{{"display", "Cloud"}}})
+  {
+    EXPECT_TRUE(call("move_display", arguments).is_error) << arguments;
+  }
+  EXPECT_EQ(2, scene.changes);
+  EXPECT_EQ(2, scene.group.numDisplays());
 }
 
 TEST_F(EditingToolsTest, TurnsADisplayOnAndOff)

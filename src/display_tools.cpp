@@ -457,6 +457,74 @@ ToolResult renameDisplay(Scene & scene, EditHistory & history, const Json & argu
   return ToolResult::json(Json{{"name", new_name}, {"path", path}, {"was", found.path}});
 }
 
+ToolResult moveDisplay(Scene & scene, EditHistory & history, const Json & arguments)
+{
+  const auto wanted = stringArgument(arguments, "display");
+  if (!wanted) {
+    return needs("display");
+  }
+  const auto into = arguments.find("group");
+  const auto index = arguments.find("index");
+  if (into == arguments.end() && index == arguments.end()) {
+    return ToolResult::error("Give 'group', 'index', or both.");
+  }
+  if (into != arguments.end() && !into->is_string()) {
+    return ToolResult::error("'group' must be the name or path of a group, or ''.");
+  }
+  if (index != arguments.end() && (!index->is_number_integer() || index->get<double>() < 0)) {
+    return ToolResult::error("'index' must be a whole number, 0 for first.");
+  }
+  const FoundDisplay found = findOne(scene.root(), *wanted);
+  if (!found.display) {
+    return found.failure;
+  }
+  Display * display = found.display;
+  auto * parent = qobject_cast<DisplayGroup *>(display->getParent());
+  if (!parent) {
+    return ToolResult::error("'" + found.path + "' cannot be moved.");
+  }
+  DisplayGroup * target = parent;
+  if (into != arguments.end()) {
+    const FoundGroup group = findGroup(scene.root(), into->get<std::string>());
+    if (!group.group) {
+      return group.failure;
+    }
+    target = group.group;
+  }
+  for (Property * above = target; above; above = above->getParent()) {
+    if (above == display) {
+      return ToolResult::error("A group cannot be moved into itself.");
+    }
+  }
+
+  // As dragging it in the Displays panel does: out of one list, into the other.
+  const bool was_enabled = display->isEnabled();
+  parent->takeDisplay(display);
+  const int count = target->numDisplays();
+  const int position = index == arguments.end() ?
+    count : static_cast<int>(std::min<double>(index->get<double>(), count));
+  // A group's own settings come before the displays in it.
+  target->addChild(display, target->numChildren() - count + position);
+  // Dragging leaves a display as it was running; here it follows the group it is
+  // now in, which may be off.
+  if (display->isEnabled() != was_enabled) {
+    display->onEnableChanged();
+  }
+  changed(scene, history);
+
+  std::string path;
+  Json order = Json::array();
+  for (const auto & entry : collectDisplays(scene.root())) {
+    order.push_back(entry.path);
+    if (entry.display == display) {
+      path = entry.path;
+    }
+  }
+  return ToolResult::json(
+    Json{{"moved", path}, {"was", found.path}, {"enabled", display->isEnabled()},
+      {"displays", std::move(order)}});
+}
+
 }  // namespace
 
 void registerDisplayTools(
@@ -524,6 +592,20 @@ void registerDisplayTools(
       {"display", "name"}),
     false,
     [s, history](const Json & arguments) {return renameDisplay(*s, *history, arguments);});
+
+  add(
+    registry, "move_display", "Move a display",
+    "Change where a display is in the Displays list: its group, its place in it, or both. In a "
+    "group that is off, it is off too.",
+    objectSchema(
+      Json{{"display", displaySchema()},
+        {"group", Json{{"type", "string"},
+            {"description", "Group to move it into, '' for the top level."}}},
+        {"index", Json{{"type", "integer"}, {"minimum", 0},
+            {"description", "Place among the group's displays, 0 first; last if not given."}}}},
+      {"display"}),
+    false,
+    [s, history](const Json & arguments) {return moveDisplay(*s, *history, arguments);});
 
   add(
     registry, "set_display_enabled", "Enable or disable a display",
