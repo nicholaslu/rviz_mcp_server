@@ -21,7 +21,8 @@ namespace rviz_mcp_server
 {
 
 /// A name or path from outside, made unable to add lines to what the person is
-/// shown: control characters and Unicode's line breaks become '?'.
+/// shown, or to change the order it is shown in: control characters, Unicode's
+/// line breaks and its marks for the direction of text become '?'.
 inline std::string onOneLine(const std::string & text)
 {
   std::string line;
@@ -35,8 +36,16 @@ inline std::string onOneLine(const std::string & text)
     } else if (c == 0xc2 && byte(i + 1) >= 0x80 && byte(i + 1) <= 0x9f) {
       line += '?';  // the C1 controls, next line among them
       i += 1;
-    } else if (c == 0xe2 && byte(i + 1) == 0x80 && (byte(i + 2) == 0xa8 || byte(i + 2) == 0xa9)) {
-      line += '?';  // line and paragraph separators
+    } else if (c == 0xd8 && byte(i + 1) == 0x9c) {
+      line += '?';  // U+061C
+      i += 1;
+    } else if (c == 0xe2 && byte(i + 1) == 0x80 &&  // NOLINT(readability/braces)
+      ((byte(i + 2) >= 0xa8 && byte(i + 2) <= 0xae) || byte(i + 2) == 0x8e || byte(i + 2) == 0x8f))
+    {
+      line += '?';  // U+2028 and 2029, which break lines; U+202A to 202E, 200E and 200F
+      i += 2;
+    } else if (c == 0xe2 && byte(i + 1) == 0x81 && byte(i + 2) >= 0xa6 && byte(i + 2) <= 0xa9) {
+      line += '?';  // U+2066 to 2069
       i += 2;
     } else {
       line += text[i];

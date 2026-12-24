@@ -626,6 +626,27 @@ TEST_F(OperateTest, WithoutPanelsOnlyMarkersAreWorked)
   EXPECT_FALSE(tool->confirmation(steps({moveTo(1, 0, 0)}), question));
 }
 
+TEST_F(OperateTest, NamesFromOthersCannotChangeTheOrderTheQuestionIsReadIn)
+{
+  controls.add(1, "text", "Host", "");
+  for (const char * mark : {
+        "\u061c", "\u200e", "\u200f", "\u2028", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
+        "\u2066", "\u2067", "\u2068", "\u2069"})
+  {
+    controls.all.at(1).name = std::string("Ho") + mark + "st";
+    const Json step{{"action", "set"}, {"control", 1}, {"name", controls.all.at(1).name},
+      {"value", std::string("a") + mark + "b"}};
+    ASSERT_FALSE(ask(steps({step})));
+    EXPECT_NE(std::string::npos, question.message.find("\"Ho?st\"")) << question.message;
+    EXPECT_NE(std::string::npos, question.message.find("\"a?b\"")) << question.message;
+  }
+  // Their neighbours are left as they are.
+  controls.all.at(1).name = "\u2014 \u201cGrün\u201d \u2030 \u2070";
+  ASSERT_FALSE(ask(steps({Json{{"action", "set"}, {"control", 1},
+        {"name", controls.all.at(1).name}, {"value", ""}}})));
+  EXPECT_NE(std::string::npos, question.message.find(controls.all.at(1).name));
+}
+
 TEST_F(OperateTest, TheResultAndTheLogSayWhoAllowedIt)
 {
   controls.add(1, "button", "Plan");
