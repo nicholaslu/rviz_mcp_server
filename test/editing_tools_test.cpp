@@ -214,6 +214,11 @@ public:
   }
   void initializeDisplay(rviz_common::Display *) override {++initialized;}
   void configChanged() override {++changes;}
+  bool reset(rviz_common::Display * display) override
+  {
+    resets.push_back(display ? display->getNameStd() : "everything");
+    return true;
+  }
   properties::Property * currentView() override {return orbit.get();}
   std::string currentViewClass() override {return view_class;}
   std::vector<std::string> viewClasses() override {return {"test/Orbit", "test/TopDown"};}
@@ -258,6 +263,7 @@ public:
   /// window does for a moment after a load.
   std::optional<bool> unsaved_changes = false;
   size_t current_tool = 0;
+  std::vector<std::string> resets;
   int changes = 0;
   int initialized = 0;
 };
@@ -434,6 +440,17 @@ TEST_F(EditingToolsTest, SetsSeveralPropertiesAndSaysWhichWereNot)
   {
     EXPECT_TRUE(call("set_property", arguments).is_error) << arguments;
   }
+}
+
+TEST_F(EditingToolsTest, ResetsOneDisplayOrEverything)
+{
+  EXPECT_EQ("Cloud", call("reset", Json{{"display", "Cloud"}}).structured["reset"]);
+  EXPECT_EQ("everything", call("reset").structured["reset"]);
+  EXPECT_TRUE(call("reset", Json{{"display", "Nope"}}).is_error);
+  // A name that is not one is a mistake, not a request for everything.
+  EXPECT_TRUE(call("reset", Json{{"display", ""}}).is_error);
+  EXPECT_EQ((std::vector<std::string>{"Cloud", "everything"}), scene.resets);
+  EXPECT_EQ(0, scene.changes);  // the configuration is as it was
 }
 
 TEST_F(EditingToolsTest, PicksTheClassThatShowsATopic)

@@ -126,6 +126,21 @@ public:
     }
   }
 
+  bool reset(rviz_common::Display * display) override
+  {
+    if (display) {
+      display->reset();
+      context_->queueRender();
+      return true;
+    }
+    auto * manager = this->manager();
+    if (!manager) {
+      return false;
+    }
+    manager->resetTime();
+    return true;
+  }
+
   rviz_common::properties::Property * currentView() override
   {
     return context_->getViewManager()->getCurrent();

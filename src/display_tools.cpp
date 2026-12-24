@@ -668,6 +668,33 @@ void registerDisplayTools(
     });
 
   add(
+    registry, "reset", "Reset",
+    "Clear received data and what was drawn from it; settings stay. With 'display', that one "
+    "alone; without, RViz's Reset button: every display, TF and the time. Data sent only once, "
+    "as a latched map is, returns when its display is turned off and on.",
+    objectSchema(Json{{"display", displaySchema()}}), false,
+    [s](const Json & arguments) {
+      Display * display = nullptr;
+      Json result{{"reset", "everything"}};
+      if (arguments.contains("display")) {
+        const auto wanted = stringArgument(arguments, "display");
+        if (!wanted) {
+          return needs("display");
+        }
+        const FoundDisplay found = findOne(s->root(), *wanted);
+        if (!found.display) {
+          return found.failure;
+        }
+        display = found.display;
+        result["reset"] = found.path;
+      }
+      if (!s->reset(display)) {
+        return ToolResult::error("This RViz cannot be reset.");
+      }
+      return ToolResult::json(result);
+    });
+
+  add(
     registry, "set_property", "Set properties",
     "Change settings of a display or of 'Global Options': one as 'property' and 'value', or "
     "several as 'properties'. get_display shows each one's type and value. Nested ones are "

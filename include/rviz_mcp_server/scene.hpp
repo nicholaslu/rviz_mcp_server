@@ -85,6 +85,9 @@ public:
   virtual void initializeDisplay(rviz_common::Display * display) = 0;
   /// Say the configuration has changed, where a change does not say so itself.
   virtual void configChanged() = 0;
+  /// Clear what a display has received and drawn. Without one, do what RViz's
+  /// Reset button does: every display, and TF and the time with them.
+  virtual bool reset(rviz_common::Display * display) = 0;
 
   virtual rviz_common::properties::Property * currentView() = 0;
   virtual std::string currentViewClass() = 0;
