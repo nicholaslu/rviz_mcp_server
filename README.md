@@ -162,22 +162,57 @@ request, not a lock.
 Add *MCP Server* from Panels > Add New Panel. It does nothing until you press
 *Start server*: adding the panel opens no port.
 
-- It listens on `127.0.0.1` only. *Allow other computers on the network*
-  listens on every interface instead, makes a token, and requires it of every
-  request; the token and the command to give Claude Code are shown beside the
-  address.
-- Every call is listed with who made it, the tool, a short summary of the
-  arguments, what became of it (`published`, `published without asking`,
-  `declined`, `no answer`, `cancelled`, `changed`, `server stopped`, `on`/`off`
-  for the switch, or `ok`/`error`), and how long it took.
+- **Server** has the port, *Allow other computers* and *Publish without asking*.
+  The server listens on `127.0.0.1` only; *Allow other computers* listens on
+  every interface instead, makes a token and requires it of every request.
+- **Connect** appears while the server runs, with the address and, if there is
+  one, the token, each with a button that copies it.
+- **Calls** lists every call, newest first, with the tool, what became of it
+  (`published`, `published without asking`, `declined`, `no answer`,
+  `cancelled`, `changed`, `server stopped`, `on`/`off` for the switch, or
+  `ok`/`error`) and the time. Open a row for who made it, a short summary of the
+  arguments and how long it took.
 - The port and the network choice are kept in the `.rviz` file. Whether the
   server runs is not: it is never started by opening a file. For unattended
   use a configuration may carry `Autostart: true` on the panel, written by
   hand; saving never writes it.
 
+## Adding RViz to Claude Code
+
+Start the server, then run this once in a terminal:
+
 ```bash
-claude mcp add --transport http rviz http://127.0.0.1:8931/mcp
+claude mcp add --transport http --scope user rviz http://127.0.0.1:8931/mcp
 ```
+
+The address is the one the panel shows. Claude Code sessions started afterwards
+have the tools, whenever the server is running. `--scope user` adds it for all
+your projects; without it, it is added only for the project (the directory) the
+command is run in.
+
+The registration holds the address, so a change of port needs it made again:
+
+```bash
+claude mcp remove --scope user rviz
+```
+
+and then `add` with the new address.
+
+### With *Allow other computers* on
+
+Every request then needs the token, from this computer too. Copy the address and
+the token from the panel:
+
+```bash
+claude mcp add --transport http --scope user rviz http://<address>:8931/mcp --header "Authorization: Bearer <token>"
+```
+
+**The server makes a new token every time it starts** - after *Stop server* and
+*Start server*, and after RViz is restarted - and Claude Code is then refused
+(`401`) until you `remove` and `add` again with the new one. The same goes if the
+computer's address changes. A server only paused, as RViz Mercury's is on an iPad
+in the background, keeps its token. For a registration that lasts, leave the
+option off and run Claude Code on the computer that runs RViz.
 
 ## Trying it on a broken scene
 
