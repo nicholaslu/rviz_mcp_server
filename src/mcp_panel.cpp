@@ -39,6 +39,7 @@
 #include <QResizeEvent>  // NOLINT
 #include <QScrollArea>  // NOLINT
 #include <QScrollBar>  // NOLINT
+#include <QSettings>  // NOLINT
 #include <QSpinBox>  // NOLINT
 #include <QStyle>  // NOLINT
 #include <QStyledItemDelegate>  // NOLINT
@@ -80,6 +81,27 @@ constexpr int kTimeColumn = 2;
 // the window's lower edge it is put.
 constexpr int kArmDelayMs = 1500;
 constexpr int kArmMargin = 40;
+
+// Whether the server starts by itself is the choice of the person at this
+// computer, so it is in their settings and not in a .rviz file, which travels.
+constexpr char kSettingsName[] = "rviz_mcp_server";
+constexpr char kStartAutomatically[] = "StartAutomatically";
+
+// For as long as this RViz runs: a file opened after the person has stopped the
+// server does not bring it back.
+bool stopped_by_the_person = false;
+
+QVariant setting(const char * key)
+{
+  return QSettings(QSettings::IniFormat, QSettings::UserScope, kSettingsName, kSettingsName)
+         .value(key);
+}
+
+void keepSetting(const char * key, const QVariant & value)
+{
+  QSettings(QSettings::IniFormat, QSettings::UserScope, kSettingsName, kSettingsName)
+  .setValue(key, value);
+}
 
 // A warning triangle, standing on the first line of the text beside it.
 class WarningSign : public QWidget
@@ -364,6 +386,12 @@ McpPanel::McpPanel(QWidget * parent)
   port_form->addRow("Port", port_);
   server_layout->addLayout(port_form);
 
+  auto_start_ = new QCheckBox("Start automatically");
+  auto_start_->setToolTip(
+    "Start the server whenever this panel opens, for connections from this computer only.");
+  auto_start_->setChecked(setting(kStartAutomatically).toBool());
+  server_layout->addWidget(auto_start_);
+
   network_ = new QCheckBox("Allow other computers");
   network_->setToolTip(
     "Let other computers on the network connect. Every connection then needs the token.");
@@ -450,6 +478,9 @@ McpPanel::McpPanel(QWidget * parent)
         item->setExpanded(!item->isExpanded());
       }
     });
+  connect(
+    auto_start_, &QCheckBox::toggled, this,
+    [](bool on) {keepSetting(kStartAutomatically, on);});
   connect(network_, &QCheckBox::toggled, this, &McpPanel::showStatus);
   connect(toggle_, &QPushButton::toggled, this, &McpPanel::toggleServer);
   // toggled, not clicked: assistive technology toggles without clicking.
@@ -541,9 +572,20 @@ McpHost::Application McpPanel::application()
 
 void McpPanel::onInitialize()
 {
-  if (autostart_) {
-    toggle_->setChecked(true);
+  // A panel from a file is given its settings by load(), which follows this, so
+  // the port is known only once what RViz is doing now is done.
+  QTimer::singleShot(0, this, &McpPanel::startAutomatically);
+}
+
+void McpPanel::startAutomatically()
+{
+  // Adding the panel by hand asks for it again; opening a file does not.
+  if (host_ || !auto_start_->isChecked() || (loaded_ && stopped_by_the_person)) {
+    return;
   }
+  // Whatever the file says: the network is opened only by a person.
+  network_->setChecked(false);
+  toggle_->setChecked(true);
 }
 
 void McpPanel::load(const rviz_common::Config & config)
@@ -557,12 +599,7 @@ void McpPanel::load(const rviz_common::Config & config)
   if (config.mapGetBool("Network", &network)) {
     network_->setChecked(network);
   }
-  config.mapGetBool("Autostart", &autostart_);
-  // Panels are loaded after they are initialized, so this is the moment the
-  // setting is known; onInitialize() covers the other order.
-  if (autostart_ && getDisplayContext()) {
-    toggle_->setChecked(true);
-  }
+  loaded_ = true;
 }
 
 void McpPanel::save(rviz_common::Config config) const
@@ -574,6 +611,7 @@ void McpPanel::save(rviz_common::Config config) const
 
 void McpPanel::toggleServer(bool on)
 {
+  stopped_by_the_person = !on;
   if (on) {
     if (!start()) {
       // Leaving the button pressed would say it runs.

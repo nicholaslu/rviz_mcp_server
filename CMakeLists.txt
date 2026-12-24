@@ -255,6 +255,12 @@ if(BUILD_TESTING)
         target_include_directories(frame_file_test PRIVATE src)
       endif()
 
+      ament_add_gtest(auto_start_test test/auto_start_test.cpp)
+      if(TARGET auto_start_test)
+        target_link_libraries(auto_start_test rviz_mcp_panel)
+        target_include_directories(auto_start_test SYSTEM PRIVATE third_party/httplib)
+      endif()
+
       ament_add_gtest(view_notice_test test/view_notice_test.cpp src/view_notice.cpp)
       if(TARGET view_notice_test)
         target_link_libraries(view_notice_test Qt5::Widgets)

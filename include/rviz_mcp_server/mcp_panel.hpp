@@ -39,9 +39,10 @@ namespace rviz_mcp_server
 
 /// A panel that serves RViz's state to an AI agent over MCP.
 ///
-/// Off until the user turns it on: adding the panel does not open a port. It
-/// listens on this computer only, unless the user allows the network, and then
-/// only with a token, which the panel makes and shows.
+/// Off until the user turns it on: adding the panel does not open a port, unless
+/// the person at this computer has ticked "Start automatically". It listens on
+/// this computer only, unless the user allows the network, and then only with a
+/// token, which the panel makes and shows.
 class McpPanel : public rviz_common::Panel
 {
   Q_OBJECT
@@ -52,14 +53,15 @@ public:
 
   void onInitialize() override;
 
-  /// The port and the network choice are kept; whether the server runs is not.
-  /// A configuration with `Autostart: true`, written by hand, starts it on
-  /// load, for unattended use; saving never writes that.
+  /// The port and the network choice are kept; whether the server runs, or
+  /// starts by itself, is not: a configuration file cannot start it.
   void load(const rviz_common::Config & config) override;
   void save(rviz_common::Config config) const override;
 
 private Q_SLOTS:
   void toggleServer(bool on);
+  /// Start the server if the person has asked for that, for this computer only.
+  void startAutomatically();
   void updateEnabledControls();
   /// Who can connect, as the network choice says.
   void showStatus();
@@ -81,6 +83,7 @@ private:
 
   QPushButton * toggle_ = nullptr;
   QSpinBox * port_ = nullptr;
+  QCheckBox * auto_start_ = nullptr;
   QCheckBox * network_ = nullptr;
   QGroupBox * connection_ = nullptr;
   QLineEdit * url_ = nullptr;
@@ -95,7 +98,8 @@ private:
   QPointer<QWindow> notice_;
   QLabel * no_calls_ = nullptr;
   QTreeWidget * calls_ = nullptr;
-  bool autostart_ = false;
+  /// Whether the panel came out of a configuration file.
+  bool loaded_ = false;
 };
 
 }  // namespace rviz_mcp_server

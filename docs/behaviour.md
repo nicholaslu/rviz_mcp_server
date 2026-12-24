@@ -11,7 +11,16 @@
   `cancelled`, `changed`, `server stopped`, `on`/`off` for the switch, or
   `ok`/`error`) and the time. Open a row for who made it, a short summary of the
   arguments and how long it took.
-- The panel saves the port and the network choice. It never writes `Autostart`.
+- The panel saves the port and the network choice into the `.rviz` file.
+  *Start automatically* is not part of it: it is kept for the person, as
+  `StartAutomatically` in `~/.config/rviz_mcp_server/rviz_mcp_server.ini`.
+- A server that starts by itself has *Allow other computers* unticked first, so
+  the file's choice of the network takes effect only when a person starts it.
+  If the port is taken, the panel says so; no box opens.
+- `load_config` keeps the panel and what it serves. RViz's own File > Open makes
+  every panel anew, which stops a running server; with *Start automatically* the
+  new panel starts one again, for this computer only, unless the person had
+  stopped it.
 
 An application that only pauses the server, as one on an iPad must in the
 background, keeps its token and *Skip confirmations*.

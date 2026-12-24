@@ -2,6 +2,12 @@
 Changelog for package rviz_mcp_server
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* The panel has *Start automatically*, a setting of the person's that is not kept
+  in ``.rviz`` files. A server started that way accepts only this computer.
+* ``Autostart: true`` in a ``.rviz`` file no longer starts the server.
+
 0.1.0 (2026-12-24)
 ------------------
 * First release: an MCP server as an RViz panel, for ROS 2 Jazzy.

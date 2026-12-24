@@ -46,7 +46,7 @@ rviz2
 ## Start and connect
 
 1. Start RViz and add *MCP Server* from Panels > Add New Panel. Adding the panel
-   opens no port.
+   opens no port, unless you have ticked *Start automatically* before.
 2. Press *Start server*.
 3. Connect your agent to the address the panel shows. For Claude Code, run once
    in a terminal:
@@ -60,11 +60,15 @@ running. `--scope user` adds it for all your projects; without it, only for the
 directory the command is run in. The registration holds the address, so after a
 change of port run `claude mcp remove --scope user rviz` and add it again.
 
-The port and the network choice are kept in the `.rviz` file; whether the server
-runs is not, so opening a saved file does not start it. For unattended use you
-can write `Autostart: true` on the panel into a file by hand, and loading that
-file then starts the server, on the network too if the file says so. Look at a
-`.rviz` file from someone else before you open it.
+With *Start automatically* ticked, the server starts whenever the panel is
+created: when RViz opens a file that has it, or when you add it. A server started
+this way accepts only this computer, whatever the file says, and after you press
+*Stop server* opening a file does not start it again while RViz runs. The choice
+is yours on this computer and is not written into `.rviz` files.
+
+The port and the network choice are kept in the `.rviz` file, and whether the
+server runs is not. So a file from someone else can come with *Allow other
+computers* ticked: look before you press *Start server*.
 
 ### From another computer
 
