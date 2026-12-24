@@ -2,14 +2,6 @@
 Changelog for package rviz_mcp_server
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
-* The panel has *Start automatically*, a setting of the person's that is not kept
-  in ``.rviz`` files. A server started that way accepts only this computer.
-* ``Autostart: true`` in a ``.rviz`` file no longer starts the server.
-* On macOS a second server is no longer started on a port already in use when one
-  of the two is open to the network and the other is not.
-
 0.1.0 (2026-12-24)
 ------------------
 * First release: an MCP server as an RViz panel, for ROS 2 Jazzy.
@@ -18,4 +10,6 @@ Forthcoming
   save and load ``.rviz`` files.
 * Goals, pose estimates and clicked points are sent only once the person at RViz
   allows them, unless confirmations are switched off.
+* The panel can start the server automatically, for this computer only; that
+  choice is the person's and is not kept in ``.rviz`` files.
 * Contributors: Lu Zhiyuan
