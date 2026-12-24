@@ -185,17 +185,25 @@ public:
   rviz_common::DisplayGroup * root() override {return &group;}
   std::vector<DisplayClass> displayClasses() override
   {
-    return {{"test/Fake", "A fake.", {"test/msg/Cloud"}}, {"test/Broken", "Fails.", {}},
+    std::vector<DisplayClass> classes{
+      {"test/Fake", "A fake.", {"test/msg/Cloud"}}, {"test/Broken", "Fails.", {}},
       {"test/Camera", "", {"test/msg/Image"}}, {"test/Image", "", {"test/msg/Image"}},
       {"test/Listens", "", {"test/msg/Tree"}}, {"test/Plain", "", {}},
       {"test/Depth", "", {"test/msg/Depth"}}, {"rviz_common/Group", "", {}}};
+    classes.insert(classes.end(), more_classes.begin(), more_classes.end());
+    return classes;
   }
   std::map<std::string, std::vector<std::string>> topics() override
   {
-    return {{"/cloud", {"test/msg/Cloud"}}, {"/image", {"test/msg/Image"}},
+    std::map<std::string, std::vector<std::string>> found{
+      {"/cloud", {"test/msg/Cloud"}}, {"/image", {"test/msg/Image"}},
       {"/tree", {"test/msg/Tree"}}, {"/depth", {"test/msg/Depth"}},
       {"/odd", {"test/msg/Odd"}}};
+    found.insert(more_topics.begin(), more_topics.end());
+    return found;
   }
+  std::vector<DisplayClass> more_classes;
+  std::map<std::string, std::vector<std::string>> more_topics;
   rviz_common::Display * makeDisplay(const std::string & class_id, std::string * error) override
   {
     if (class_id == "test/Broken") {
@@ -500,11 +508,62 @@ TEST_F(EditingToolsTest, DoesNotGuessBetweenClassesOrTypes)
   EXPECT_NE(std::string::npos, text(missing).find("/cloud (test/msg/Cloud)"));
 
   EXPECT_TRUE(call("add_display", Json{{"topic", "/odd"}}).is_error);
-  const auto wrong = call("add_display", Json{{"topic", "/cloud"}, {"class_id", "Camera"}});
-  EXPECT_TRUE(wrong.is_error);
-  EXPECT_NE(std::string::npos, text(wrong).find("test/Fake"));
   EXPECT_EQ(1, scene.group.numDisplays());
   EXPECT_EQ(0, scene.changes);
+}
+
+/// Any topic can be typed into any display in the panel; the status says what
+/// comes of it.
+TEST_F(EditingToolsTest, NotesATypeTheClassDoesNotNameRatherThanRefuse)
+{
+  const auto other = call("add_display", Json{{"topic", "/cloud"}, {"class_id", "Camera"}});
+  ASSERT_FALSE(other.is_error) << text(other);
+  EXPECT_NE(std::string::npos, other.structured["note"].get<std::string>().find("test/Fake"));
+  EXPECT_EQ(
+    "/cloud", dynamic_cast<FakeDisplay *>(scene.group.getDisplayAt(1))->topic->getStdString());
+}
+
+TEST_F(EditingToolsTest, OffersWhatShowsATopicThroughATransport)
+{
+  const std::string image = "sensor_msgs/msg/Image";
+  const std::string compressed = "sensor_msgs/msg/CompressedImage";
+  const std::string cloud = "sensor_msgs/msg/PointCloud2";
+  scene.more_classes = {
+    {"rviz_default_plugins/Image", "", {image}},
+    {"rviz_default_plugins/Camera", "", {image, compressed}},
+    {"rviz_default_plugins/DepthCloud", "", {image}},
+    {"rviz_default_plugins/PointCloud2", "", {cloud}}};
+  scene.more_topics = {
+    {"/cam/image", {image}}, {"/cam/image/compressed", {compressed}},
+    {"/points", {cloud}}, {"/points/zstd", {"point_cloud_interfaces/msg/CompressedPointCloud2"}},
+    {"/bag/image/compressed", {compressed}}};
+
+  // By topic alone: Image as well as Camera, which names the type; not
+  // DepthCloud, which takes no transport's topic.
+  const auto two = call("add_display", Json{{"topic", "/cam/image/compressed"}});
+  EXPECT_TRUE(two.is_error);
+  EXPECT_NE(std::string::npos, text(two).find("rviz_default_plugins/Image"));
+  EXPECT_NE(std::string::npos, text(two).find("rviz_default_plugins/Camera"));
+  EXPECT_EQ(std::string::npos, text(two).find("DepthCloud"));
+  const auto points = call("add_display", Json{{"topic", "/points/zstd"}});
+  ASSERT_FALSE(points.is_error) << text(points);
+  EXPECT_EQ("rviz_default_plugins/PointCloud2", points.structured["class_id"]);
+  // With nothing published raw, only the class that names the type.
+  EXPECT_EQ(
+    "rviz_default_plugins/Camera",
+    call("add_display", Json{{"topic", "/bag/image/compressed"}}).structured["class_id"]);
+
+  // Said, a class that takes the transport needs no note, published raw or not.
+  for (const char * topic : {"/cam/image/compressed", "/bag/image/compressed"}) {
+    const auto said = call(
+      "add_display", Json{{"topic", topic}, {"class_id", "rviz_default_plugins/Image"}});
+    ASSERT_FALSE(said.is_error) << text(said);
+    EXPECT_FALSE(said.structured.contains("note")) << said.structured["note"];
+  }
+  const auto unlike = call(
+    "add_display", Json{{"topic", "/points/zstd"}, {"class_id", "rviz_default_plugins/Image"}});
+  ASSERT_FALSE(unlike.is_error) << text(unlike);
+  EXPECT_TRUE(unlike.structured.contains("note"));
 }
 
 TEST_F(EditingToolsTest, TakesATopicThatIsNotThereYetOrOfATypeNoClassNames)

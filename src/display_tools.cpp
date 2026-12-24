@@ -25,6 +25,8 @@
 #include "rviz_common/display.hpp"
 #include "rviz_common/display_group.hpp"
 #include "rviz_common/properties/property.hpp"
+#include "rviz_default_plugins/displays/image/get_transport_from_topic.hpp"
+#include "rviz_default_plugins/displays/pointcloud/get_transport_from_topic.hpp"
 #include "rviz_mcp_server/rviz_tools.hpp"
 #include "editing_common.hpp"
 
@@ -180,6 +182,25 @@ bool shows(const DisplayClass & display_class, const std::vector<std::string> & 
     });
 }
 
+/// The message type a class takes through a transport, and the topic it is then
+/// taken from: Image and Camera read /camera/image/compressed as /camera/image,
+/// compressed, and PointCloud2 likewise. Empty if the class does not, or the
+/// topic is not a transport's.
+std::string takenThroughTransport(
+  const std::string & class_id, const std::string & topic, std::string * base)
+{
+  // The displays' own reading of a topic's name.
+  if (class_id == "rviz_default_plugins/Image" || class_id == "rviz_default_plugins/Camera") {
+    *base = rviz_default_plugins::displays::getBaseTopicFromTopic(topic);
+    return *base == topic ? "" : "sensor_msgs/msg/Image";
+  }
+  if (class_id == "rviz_default_plugins/PointCloud2") {
+    *base = rviz_default_plugins::displays::getPointCloud2BaseTopicFromTopic(topic);
+    return *base == topic ? "" : "sensor_msgs/msg/PointCloud2";
+  }
+  return "";
+}
+
 /// The class a new display is to be of, and what goes with its topic.
 struct Choice
 {
@@ -215,11 +236,21 @@ Choice chooseClass(Scene & scene, const std::string & class_id, const std::strin
   const auto found = topics.find(topic);
   const std::vector<std::string> types =
     found == topics.end() ? std::vector<std::string>() : found->second;
+  // As Add Display's "By topic" tab, which files a transport's topic under the
+  // one it comes from: a class that shows that one can be asked for this one.
   std::vector<std::string> candidates;
+  bool through_transport = false;  // the class said takes the topic that way
   for (const auto & item : classes) {
-    if (shows(item, types)) {
+    std::string base;
+    const std::string taken = takenThroughTransport(item.class_id, topic, &base);
+    const bool said = item.class_id == choice.class_id;
+    through_transport = through_transport || (said && !taken.empty());
+    const auto from = topics.find(base);
+    const bool shown_from_base = !taken.empty() && from != topics.end() &&
+      std::find(from->second.begin(), from->second.end(), taken) != from->second.end();
+    if (shows(item, types) || (!types.empty() && shown_from_base)) {
       candidates.push_back(item.class_id);
-      choice.reads_type = choice.reads_type || item.class_id == choice.class_id;
+      choice.reads_type = choice.reads_type || said;
     }
   }
   choice.type = types.empty() ? std::string() : types.front();
@@ -256,12 +287,11 @@ Choice chooseClass(Scene & scene, const std::string & class_id, const std::strin
 
   if (types.empty()) {
     choice.note = "There is no topic '" + topic + "' yet; the display waits for it.";
-  } else if (!choice.reads_type && !candidates.empty()) {
-    // A type no class names may be a transport's, such as a compressed cloud's,
-    // so only one that another class names counts against this one.
-    choice.failure = ToolResult::error(
-      choice.class_id + " does not show " + listed(types) + ", which '" + topic +
-      "' carries; these do:" + joined(candidates));
+  } else if (!choice.reads_type && !through_transport && !candidates.empty()) {
+    // Said, not refused: any topic can be typed into the panel too, and the
+    // display's status tells whether it can show it.
+    choice.note = choice.class_id + " does not say it shows " + listed(types) + ", which '" +
+      topic + "' carries (" + listed(candidates) + " does); see its status.";
   }
   return choice;
 }
