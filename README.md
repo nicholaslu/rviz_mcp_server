@@ -24,6 +24,36 @@ servers do, and this one is meant to be used beside them.
 
 ## Install
 
+### The .deb package
+
+For Ubuntu 24.04 with ROS 2 Jazzy installed from the ROS apt repository, and
+nothing else. `dpkg --print-architecture` says which of the two you need:
+`amd64` for the usual PC, `arm64` for a 64-bit ARM computer.
+
+Download `ros-jazzy-rviz-mcp-server_0.1.0-0noble_<architecture>.deb` from
+[Releases](https://github.com/nicholaslu/rviz_mcp_server/releases), then in the
+directory it was saved to:
+
+```bash
+sudo apt update
+sudo apt install ./ros-jazzy-rviz-mcp-server_0.1.0-0noble_amd64.deb
+```
+
+`apt` brings what it depends on. Start RViz as usual:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+rviz2
+```
+
+To remove it:
+
+```bash
+sudo apt remove ros-jazzy-rviz-mcp-server
+```
+
+### From source
+
 On ROS 2 Jazzy. Tested on Ubuntu 24.04 (in the `osrf/ros:jazzy-desktop`
 container) and on macOS 27 with Jazzy built from source; no other ROS
 distribution has been tried.
