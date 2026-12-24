@@ -45,6 +45,9 @@ using TestApplication = QApplication;
 #include "rviz_common/properties/property.hpp"
 #include "rviz_common/properties/string_property.hpp"
 #include "rviz_common/properties/vector_property.hpp"
+#ifdef RVIZ_STATIC_PLUGINS_ONLY
+#include "rviz_default_plugins/default_static_plugins.hpp"
+#endif
 #include "rviz_mcp_server/editing_tools.hpp"
 #include "rviz_mcp_server/endpoint.hpp"
 #include "rviz_mcp_server/rviz_tools.hpp"
@@ -370,14 +373,15 @@ TEST_F(EditingToolsTest, ListsTheClassesThatCanBeAdded)
 /// The real classes, as found on this system; listing them needs no running RViz.
 TEST_F(EditingToolsTest, KnowsWhatTheClassesOfRVizShow)
 {
+#ifdef RVIZ_STATIC_PLUGINS_ONLY
+  // Linked into the program, as into RViz without widgets, they say it themselves.
+  rviz_default_plugins::registerDefaultStaticPlugins();
+#endif
   std::map<std::string, std::vector<std::string>> types;
   for (const auto & item : makeContextScene(nullptr)->displayClasses()) {
     types[item.class_id] = item.message_types;
   }
   ASSERT_EQ(1u, types.count("rviz_common/Group"));
-  if (types.count("rviz_default_plugins/LaserScan") == 0) {
-    GTEST_SKIP() << "only plugins linked into the program are known to this rviz_common";
-  }
   EXPECT_EQ(
     std::vector<std::string>{"sensor_msgs/msg/LaserScan"},
     types["rviz_default_plugins/LaserScan"]);
@@ -385,6 +389,17 @@ TEST_F(EditingToolsTest, KnowsWhatTheClassesOfRVizShow)
     std::vector<std::string>{"nav_msgs/msg/OccupancyGrid"}, types["rviz_default_plugins/Map"]);
   EXPECT_EQ(
     std::vector<std::string>{"tf2_msgs/msg/TFMessage"}, types["rviz_default_plugins/TF"]);
+
+  // The ones that name no message type, either way they are built.
+  std::vector<std::string> without;
+  for (const auto & [class_id, list] : types) {
+    if (class_id.rfind("rviz_default_plugins/", 0) == 0 && list.empty()) {
+      without.push_back(class_id);
+    }
+  }
+  EXPECT_EQ(
+    (std::vector<std::string>{"rviz_default_plugins/Axes", "rviz_default_plugins/Grid",
+      "rviz_default_plugins/RobotModel"}), without);
 }
 
 TEST_F(EditingToolsTest, AddsADisplayUnderANameOfItsOwn)
@@ -607,6 +622,12 @@ TEST_F(EditingToolsTest, CopiesADisplayWithItsSettingsBesideIt)
   EXPECT_EQ(2, inner->numDisplays());
   EXPECT_EQ(
     11, dynamic_cast<FakeDisplay *>(findOneByPath("G/G2/Scan"))->depth->getInt());
+
+  const auto which = call("set_display_enabled", Json{{"display", "Scan"}, {"enabled", false}});
+  EXPECT_TRUE(which.is_error);
+  EXPECT_NE(std::string::npos, text(which).find("give its path"));
+  EXPECT_NE(std::string::npos, text(which).find("G/G2/Scan"));
+  EXPECT_TRUE(findOneByPath("G/Scan")->getBool());
 
   const int count = scene.group.numDisplays();
   EXPECT_TRUE(call("add_display", Json{{"copy_of", "Nope"}}).is_error);
