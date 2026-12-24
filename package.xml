@@ -36,6 +36,8 @@
 
   <!-- For the panel's icon, which is SVG. -->
   <exec_depend>libqt5-svg</exec_depend>
+  <!-- The program the panel is used in. -->
+  <exec_depend>rviz2</exec_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_copyright</test_depend>
