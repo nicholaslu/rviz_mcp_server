@@ -9,7 +9,7 @@
     It lets an AI agent read what RViz is showing - each display's status and
     errors, the global options, the TF tree, the picture itself - change it,
     and, once the person at RViz allows it, send a goal, a pose estimate or a
-    point. It reaches no other topic, service or parameter; other MCP servers
+    point, and work the panels of other packages and interactive markers. It reaches no other topic, service or parameter; other MCP servers
     do that, and this one is meant to be used beside them.
   </description>
   <maintainer email="nicholaslu1996@gmail.com">Lu Zhiyuan</maintainer>
@@ -33,6 +33,7 @@
   <depend>rviz_rendering</depend>
   <depend>tf2</depend>
   <depend>tinyxml2_vendor</depend>
+  <depend>visualization_msgs</depend>
   <depend>zlib</depend>
 
   <!-- For the panel's icon, which is SVG. -->

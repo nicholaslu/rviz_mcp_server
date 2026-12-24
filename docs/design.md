@@ -22,13 +22,20 @@ The host is given the one thing only an application knows: how to run a task on
 the thread that may touch RViz. The panel does it with Qt; an application without
 Qt's event loop does it with its own, such as Grand Central Dispatch.
 
-The tools use Qt only through the types RViz's own headers expose (`QString`,
-`QVariant`, `QColor`, `QObject`), so they build against a substitute for Qt that
-provides those. They use none of Qt's image, buffer, file or random-number
+Except for `read_controls` and `operate`'s part in panels, which are about widgets
+and left out where there are none, the tools use Qt only through the types RViz's
+own headers expose (`QString`, `QVariant`, `QColor`, `QObject`), so they build
+against a substitute for Qt that provides those. They use none of Qt's image, buffer, file or random-number
 classes: `capture_view` has RViz write a PNG and reads it back, takes the size
 from its header, shrinks it to `max_width` with a small PNG reader, resampler and
 writer (`png_image.hpp`, on the system's zlib) and encodes it in base64 itself.
 The same code runs wherever the server does.
+
+A tool runs on RViz's thread and must not hold it up. One that takes time, as
+`operate` does to drag a marker, returns after each part what to do next and
+after how long; the endpoint waits in between, and stops it if the client has
+gone, the server stops, or it was not asked about and *Skip confirmations* is
+turned off.
 
 ## What the model is told
 

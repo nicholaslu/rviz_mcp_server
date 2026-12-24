@@ -2,11 +2,13 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io/) server for RViz:
 an AI agent connected to it can see what RViz is showing, change it, and, with
-your yes, send a goal to your robot.
+your yes, move your robot: send a goal, press the buttons of the Navigation 2 and
+MoveIt panels, or drag an arm's interactive marker.
 
-Typical use: "why does my LaserScan not show?" The agent reads the display's
-status, `No transform from [laser] to [map]`, looks at the TF tree, and says
-which transform is missing.
+Typical use: "Why does my LaserScan not show?" The agent finds `No transform from
+[laser] to [map]` in the display's status and says which transform is missing.
+Or "Move the gripper 10 cm up": it drags the marker, presses *Plan* and, if that
+succeeds, *Execute*.
 
 It does not reach topics, services, parameters or bags otherwise; other MCP
 servers do, and this one is meant to be used beside them.
@@ -39,7 +41,8 @@ sudo apt update
 sudo apt install ./ros-jazzy-rviz-mcp-server_0.1.0-0noble_amd64.deb
 ```
 
-`apt` brings what it depends on. Start RViz as usual:
+`apt` brings what it depends on. The same command updates an older version.
+Start RViz as usual:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -172,9 +175,9 @@ marker is worked for you, and before something could be lost:
 | `save_config` over a file this server made since it was started, unchanged by anything else | No |
 
 No answer in two minutes, or *Don't Allow*, does nothing. One yes sends one
-message; success means that it was published, not that anything received it.
-While you are asked about a robot, a magenta mark in the 3D view shows the
-place. An agent may save your unsaved work into a new file and then load another
+message, or takes the steps that were listed; success means that it was published
+or the controls were worked, not that the robot did it. While you are asked, the
+place is marked in the 3D view, and the controls are outlined. An agent may save your unsaved work into a new file and then load another
 over it without asking: nothing is lost, but it is in the new file, not the one
 that was open.
 

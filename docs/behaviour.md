@@ -60,9 +60,9 @@ with its frame and, for a pose, the heading in degrees; it says so when nothing 
 listening on the topic. While it is open a magenta arrow or ball in the 3D view
 marks the place. The mark is only drawn: it is not published, not saved and not
 listed with the displays. The question does not cover the view and can be left
-open while the view is turned: on the desktop it is a small window of its own.
-No button is its default, and "Allow" can be
-pressed only a moment after it appears.
+open while the view is turned: on the desktop it is a small window of its own,
+or, while a dialog is open, one in front of that. "Don't Allow" is its default
+button, and "Allow" can be pressed only a moment after it appears.
 
 The message is sent by the publisher of RViz's own toolbar tool, so topic, QoS,
 covariance and message are those of a click with that tool; the agent cannot
@@ -102,10 +102,10 @@ turn it the other way if the person had just changed it.
 
 `operate` asks once, with every step listed: the window, the control, the value
 it has and the one it is to get, which is shown whole and may have 2000
-characters; or the marker, where it is and where it is to
-go. What it would touch is outlined in magenta, and axes in the 3D view show
-where a marker would go. Then each step is checked again just before it is taken,
-and the rest is given up when
+characters; or the marker, where it is and where it is to go. A step starts from
+where the ones before it end. What it would touch is outlined in magenta, and
+axes in the 3D view show where a marker would go. Then each step is checked
+again just before it is taken, and the rest is given up when
 
 - a control is gone, greyed out for more than three seconds, has another name, or
   has another value than the question said;
@@ -124,6 +124,11 @@ takes about a second and a half, in parts, because some nodes keep only the last
 message of a burst. However the call ends, the marker is let go of. While the
 steps are taken, every other tool that changes something is refused.
 
+While a dialog is open, `remove_display`, `load_config` and removing a panel or a
+tool are refused: what opened the dialog waits for it, and RViz would crash if it
+were gone.
+
+It was tried with the panels of Navigation 2 and MoveIt 2 on simulated robots.
 Known limits: buttons that open a menu are not pressed. A menu item of a marker
 is chosen without having been opened from one of its controls, so the message
 names none; the usual menu handlers go by the item alone.
