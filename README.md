@@ -141,6 +141,7 @@ others read RViz or change what it shows.
 | `set_property` | One setting or several of a display or of Global Options (`Topic`, `Topic/Reliability Policy`, `Color`, ...), each checked against its kind; read-only ones are refused |
 | `reset` | Clears what one display has received, or without a `display`, as RViz's Reset button: all displays, TF and the time |
 | `get_view`, `set_view` | The view type, camera settings and saved views; change the type and the settings |
+| `edit_saved_view` | Keeps the current view under a name, as the Views panel's Save, or renames or removes a saved view; `set_view` switches to one with `saved` |
 | `list_tools`, `set_current_tool` | The tools, and which is current. A tool acts only when the person clicks in the view |
 | `read_config` | The configuration as it is, or a `.rviz` file's contents |
 | `save_config`, `load_config` | Write or load a `.rviz` file. The person at RViz is asked **when something could be lost** |

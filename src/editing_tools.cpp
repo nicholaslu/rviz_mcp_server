@@ -277,14 +277,108 @@ Json viewJson(Scene & scene)
   return result;
 }
 
+/// The saved view a call names, by its name or, for names that are not
+/// enough, by its place in the list counted from 1.
+std::optional<size_t> savedViewIndex(Scene & scene, const Json & wanted, ToolResult * failure)
+{
+  const auto names = scene.savedViews();
+  if (wanted.is_number_integer()) {
+    const auto place = wanted.get<int64_t>();
+    if (place >= 1 && place <= static_cast<int64_t>(names.size())) {
+      return static_cast<size_t>(place - 1);
+    }
+  }
+  std::vector<std::string> places;
+  std::optional<size_t> found;
+  if (wanted.is_string()) {
+    for (size_t i = 0; i < names.size(); ++i) {
+      if (names[i] == wanted.get<std::string>()) {
+        found = i;
+        places.push_back(std::to_string(i + 1));
+      }
+    }
+  }
+  if (places.size() == 1) {
+    return found;
+  }
+  if (places.size() > 1) {
+    std::string listed = places.front();
+    for (size_t i = 1; i < places.size(); ++i) {
+      listed += ", " + places[i];
+    }
+    *failure = ToolResult::error(
+      "Several saved views are named " + wanted.dump() + "; give one's number: " + listed + ".");
+  } else {
+    *failure = ToolResult::error(
+      "No saved view " + wanted.dump() + "." +
+      (names.empty() ? " None is saved." : " The saved views are:" + joined(names)));
+  }
+  return std::nullopt;
+}
+
+ToolResult editSavedView(Scene & scene, EditHistory & history, const Json & arguments)
+{
+  const std::string action = arguments.value("action", Json("")).is_string() ?
+    arguments.value("action", std::string()) : std::string();
+  if (action != "save" && action != "rename" && action != "remove") {
+    return ToolResult::error("'action' must be save, rename or remove.");
+  }
+  if (!arguments.contains("view")) {
+    return ToolResult::error("Say in 'view' which saved view, or the new one's name.");
+  }
+  const auto names = scene.savedViews();
+  const auto taken = [&names](const std::string & name) {
+      return std::find(names.begin(), names.end(), name) != names.end();
+    };
+  if (action == "save") {
+    const auto name = stringArgument(arguments, "view");
+    if (!name) {
+      return needs("view");
+    }
+    if (taken(*name)) {
+      return ToolResult::error("A saved view is named '" + *name + "' already.");
+    }
+    scene.saveView(*name);
+  } else {
+    ToolResult failure;
+    const auto index = savedViewIndex(scene, arguments["view"], &failure);
+    if (!index) {
+      return failure;
+    }
+    if (action == "remove") {
+      scene.removeSavedView(*index);
+    } else {
+      const auto name = stringArgument(arguments, "new_name");
+      if (!name) {
+        return needs("new_name");
+      }
+      if (taken(*name) && names[*index] != *name) {
+        return ToolResult::error("A saved view is named '" + *name + "' already.");
+      }
+      scene.renameSavedView(*index, *name);
+    }
+  }
+  changed(scene, history);
+  return ToolResult::json(Json{{"saved_views", scene.savedViews()}});
+}
+
 ToolResult setView(Scene & scene, EditHistory & history, const Json & arguments)
 {
   const Json wanted = arguments.value("properties", Json::object());
   if (!wanted.is_object()) {
     return ToolResult::error("'properties' must be an object of property names and values.");
   }
-  if (!arguments.contains("class_id") && wanted.empty()) {
-    return ToolResult::error("Give 'class_id', 'properties', or both.");
+  if (!arguments.contains("class_id") && !arguments.contains("saved") && wanted.empty()) {
+    return ToolResult::error("Give 'saved', 'class_id' or 'properties'.");
+  }
+  if (arguments.contains("saved")) {
+    ToolResult failure;
+    const auto index = savedViewIndex(scene, arguments["saved"], &failure);
+    if (!index) {
+      return failure;
+    }
+    scene.useSavedView(*index);
+    changed(scene, history);
   }
   if (arguments.contains("class_id")) {
     const auto name = stringArgument(arguments, "class_id");
@@ -578,12 +672,28 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
 
   add(
     registry, "set_view", "Set the view",
-    "Set the view type and camera settings, by the names get_view shows, such as {\"Distance\": "
-    "8, \"Focal Point\": {\"x\": 1, \"y\": 0, \"z\": 0}}.",
+    "Switch to a saved view, and set the view type and camera settings, by the names get_view "
+    "shows, such as {\"Distance\": 8, \"Focal Point\": {\"x\": 1, \"y\": 0, \"z\": 0}}.",
     objectSchema(
-      Json{{"class_id", Json{{"type", "string"}}}, {"properties", Json{{"type", "object"}}}}),
+      Json{{"saved", Json{{"type", Json::array({"string", "integer"})},
+          {"description", "A saved view's name, or number from 1; taken first."}}},
+        {"class_id", Json{{"type", "string"}}}, {"properties", Json{{"type", "object"}}}}),
     false,
     [s, history](const Json & arguments) {return setView(*s, *history, arguments);});
+
+  add(
+    registry, "edit_saved_view", "Edit the saved views",
+    "Keep the current view under a name (save), or rename or remove a saved view. set_view "
+    "switches to one.",
+    objectSchema(
+      Json{{"action", Json{{"type", "string"},
+          {"enum", Json::array({"save", "rename", "remove"})}}},
+        {"view", Json{{"type", Json::array({"string", "integer"})},
+            {"description", "With save, the new view's name."}}},
+        {"new_name", Json{{"type", "string"}}}},
+      {"action", "view"}),
+    false,
+    [s, history](const Json & arguments) {return editSavedView(*s, *history, arguments);});
 
   add(
     registry, "list_tools", "List tools",

@@ -124,6 +124,12 @@ public:
   virtual std::vector<std::string> viewClasses() = 0;
   virtual void setViewClass(const std::string & class_id) = 0;
   virtual std::vector<std::string> savedViews() = 0;
+  /// As the Views panel's Save: the current view, kept under a name.
+  virtual void saveView(const std::string & name) = 0;
+  /// The saved views are told apart by where they are in savedViews().
+  virtual void useSavedView(size_t index) = 0;
+  virtual void renameSavedView(size_t index, const std::string & name) = 0;
+  virtual void removeSavedView(size_t index) = 0;
 
   virtual std::string fixedFrame() = 0;
   /// The 3D view's size in the pixels it is drawn in; nothing if it has none.

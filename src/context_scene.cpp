@@ -177,6 +177,31 @@ public:
     return names;
   }
 
+  void saveView(const std::string & name) override
+  {
+    auto * views = context_->getViewManager();
+    auto * view = views->copy(views->getCurrent());
+    view->setName(QString::fromStdString(name));
+    views->add(view);
+  }
+
+  void useSavedView(size_t index) override
+  {
+    auto * views = context_->getViewManager();
+    views->setCurrentFrom(views->getViewAt(static_cast<int>(index)));
+  }
+
+  void renameSavedView(size_t index, const std::string & name) override
+  {
+    context_->getViewManager()->getViewAt(static_cast<int>(index))->setName(
+      QString::fromStdString(name));
+  }
+
+  void removeSavedView(size_t index) override
+  {
+    delete context_->getViewManager()->takeAt(static_cast<int>(index));
+  }
+
   std::string fixedFrame() override {return context_->getFixedFrame().toStdString();}
 
   std::optional<std::pair<int, int>> viewSize() override {return contextViewSize(context_);}

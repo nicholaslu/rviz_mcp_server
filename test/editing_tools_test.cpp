@@ -239,7 +239,19 @@ public:
     view_class = class_id;
     orbit = makeView(class_id);
   }
-  std::vector<std::string> savedViews() override {return {"Home"};}
+  std::vector<std::string> savedViews() override {return saved;}
+  void saveView(const std::string & name) override {saved.push_back(name);}
+  void useSavedView(size_t index) override
+  {
+    used.push_back(saved.at(index));
+  }
+  void renameSavedView(size_t index, const std::string & name) override {saved.at(index) = name;}
+  void removeSavedView(size_t index) override
+  {
+    saved.erase(saved.begin() + static_cast<std::ptrdiff_t>(index));
+  }
+  std::vector<std::string> saved{"Home"};
+  std::vector<std::string> used;
   std::string fixedFrame() override {return "map";}
   std::optional<std::pair<int, int>> viewSize() override {return view_size;}
   ScenePick pick(int x1, int y1, int x2, int y2, bool point) override
@@ -1161,6 +1173,47 @@ TEST_F(EditingToolsTest, RefusesToPickWhereThePictureIsNotTheViewsAsItIsNow)
       "pick",
       Json{{"x", 1}, {"y", 1}, {"image_width", 1000}, {"image_height", 500}}).is_error);
   EXPECT_EQ((std::array<int, 4>{}), scene.picked_at);
+}
+
+TEST_F(EditingToolsTest, SavesRenamesUsesAndRemovesViews)
+{
+  auto edit = [this](const Json & arguments) {return call("edit_saved_view", arguments);};
+
+  auto result = edit({{"action", "save"}, {"view", "Door"}});
+  ASSERT_FALSE(result.is_error) << text(result);
+  EXPECT_EQ(Json::array({"Home", "Door"}), result.structured["saved_views"]);
+
+  EXPECT_FALSE(edit({{"action", "rename"}, {"view", "Door"}, {"new_name", "Gate"}}).is_error);
+  EXPECT_FALSE(call("set_view", Json{{"saved", "Gate"}}).is_error);
+  EXPECT_FALSE(call("set_view", Json{{"saved", 1}}).is_error);
+  EXPECT_EQ((std::vector<std::string>{"Gate", "Home"}), scene.used);
+
+  EXPECT_FALSE(edit({{"action", "remove"}, {"view", "Home"}}).is_error);
+  EXPECT_EQ((std::vector<std::string>{"Gate"}), scene.saved);
+  EXPECT_EQ(5, scene.changes);
+}
+
+TEST_F(EditingToolsTest, RefusesAViewItCannotTellOrANameThatIsTaken)
+{
+  scene.saved = {"Home", "Twin", "Twin"};
+  auto edit = [this](const Json & arguments) {return call("edit_saved_view", arguments);};
+
+  const auto two = edit({{"action", "remove"}, {"view", "Twin"}});
+  EXPECT_TRUE(two.is_error);
+  EXPECT_NE(std::string::npos, text(two).find("2, 3"));
+  EXPECT_TRUE(edit({{"action", "save"}, {"view", "Home"}}).is_error);
+  EXPECT_TRUE(edit({{"action", "rename"}, {"view", "Home"}, {"new_name", "Twin"}}).is_error);
+  EXPECT_TRUE(edit({{"action", "rename"}, {"view", "Home"}}).is_error);
+  EXPECT_TRUE(edit({{"action", "remove"}, {"view", "Nowhere"}}).is_error);
+  EXPECT_TRUE(edit({{"action", "remove"}, {"view", 4}}).is_error);
+  EXPECT_TRUE(edit({{"action", "drop"}, {"view", "Home"}}).is_error);
+  EXPECT_TRUE(call("set_view", Json{{"saved", "Twin"}}).is_error);
+  EXPECT_EQ(3u, scene.saved.size());
+  EXPECT_TRUE(scene.used.empty());
+  EXPECT_EQ(0, scene.changes);
+
+  EXPECT_FALSE(edit({{"action", "remove"}, {"view", 3}}).is_error);
+  EXPECT_EQ((std::vector<std::string>{"Home", "Twin"}), scene.saved);
 }
 
 }  // namespace
