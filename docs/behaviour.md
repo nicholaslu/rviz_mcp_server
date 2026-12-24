@@ -20,7 +20,7 @@
 - `load_config` keeps the panel and what it serves. RViz's own File > Open makes
   every panel anew, which stops a running server; with *Start automatically* the
   new panel starts one again, for this computer only, unless the person had
-  stopped it.
+  stopped it and not started it since.
 
 An application that only pauses the server, as one on an iPad must in the
 background, keeps its token and *Skip confirmations*.

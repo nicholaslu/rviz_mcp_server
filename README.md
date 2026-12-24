@@ -63,8 +63,13 @@ change of port run `claude mcp remove --scope user rviz` and add it again.
 With *Start automatically* ticked, the server starts whenever the panel is
 created: when RViz opens a file that has it, or when you add it. A server started
 this way accepts only this computer, whatever the file says, and after you press
-*Stop server* opening a file does not start it again while RViz runs. The choice
-is yours on this computer and is not written into `.rviz` files.
+*Stop server* opening a file does not start it again until you start it yourself
+or restart RViz. The choice is yours on this computer and is not written into
+`.rviz` files.
+
+Opening a file with File > Open stops a running server, because RViz makes its
+panels anew; with *Start automatically* it starts again, for this computer only.
+An agent's `load_config` does not interrupt it.
 
 The port and the network choice are kept in the `.rviz` file, and whether the
 server runs is not. So a file from someone else can come with *Allow other

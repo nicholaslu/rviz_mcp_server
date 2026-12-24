@@ -291,6 +291,23 @@ TEST_F(AutoStartTest, StoppedByHandItStaysStoppedUntilAPanelIsAddedByHand)
   EXPECT_TRUE(added.settle().running()) << added.error();
 }
 
+TEST_F(AutoStartTest, StartedByHandAgainAFileStartsItAgain)
+{
+  askToStartAutomatically(true);
+  const std::string settings = onPort(freePort());
+  {
+    Panel panel(settings);
+    ASSERT_TRUE(panel.settle().running()) << panel.error();
+    panel.button().click();
+    panel.button().click();
+    EXPECT_TRUE(panel.running()) << panel.error();
+  }  // going away with the server running is not the person stopping it
+  for (int i = 0; i < 20; ++i) {
+    Panel opened(settings);  // and the port is free for it each time
+    ASSERT_TRUE(opened.settle().running()) << i << ": " << opened.error();
+  }
+}
+
 }  // namespace
 }  // namespace rviz_mcp_server
 
