@@ -23,6 +23,8 @@
 #include <QLabel>  // NOLINT
 #include <QMessageBox>  // NOLINT
 #include <QPushButton>  // NOLINT
+#include <QRect>  // NOLINT
+#include <QScreen>  // NOLINT
 #include <QScrollArea>  // NOLINT
 #include <QWidget>  // NOLINT
 
@@ -95,6 +97,18 @@ TEST_F(ConfirmBoxTest, AllowingAndTakingItAway)
   take_away();
   EXPECT_EQ(false, answer);
   take_away();  // it is gone, and that is fine
+}
+
+TEST_F(ConfirmBoxTest, ItIsOnTheScreenEvenIfTheWindowIsTallerThanThat)
+{
+  const QRect screen = window.screen()->availableGeometry();
+  window.resize(600, screen.height() + 400);
+  window.move(screen.topLeft());
+  window.show();
+  ask(true);
+  ASSERT_TRUE(box());
+  EXPECT_TRUE(screen.contains(box()->frameGeometry()));
+  button(box(), "Don't Allow")->click();
 }
 
 TEST_F(ConfirmBoxTest, ALongMessageIsScrolledAndTheButtonsStayInSight)

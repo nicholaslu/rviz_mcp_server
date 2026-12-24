@@ -23,6 +23,7 @@
 #include <QMessageBox>  // NOLINT
 #include <QPointer>  // NOLINT
 #include <QPushButton>  // NOLINT
+#include <QScreen>  // NOLINT
 #include <QScrollArea>  // NOLINT
 #include <QString>  // NOLINT
 #include <QTimer>  // NOLINT
@@ -101,7 +102,11 @@ std::function<void()> askInBox(
   if (beside) {
     box->show();
     if (window) {
-      const QRect around = window->frameGeometry();
+      // The part of the window that is on the screen: many panels make it
+      // taller than that, and a question below the edge cannot be answered.
+      const QRect screen = window->screen()->availableGeometry();
+      const QRect around = window->frameGeometry().intersects(screen) ?
+        window->frameGeometry().intersected(screen) : screen;
       box->move(
         around.center().x() - box->width() / 2, around.bottom() - box->height() - kEdgeMargin);
       QApplication::alert(window);
