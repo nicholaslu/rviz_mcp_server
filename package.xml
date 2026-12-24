@@ -13,16 +13,29 @@
     do that, and this one is meant to be used beside them.
   </description>
   <maintainer email="nicholaslu1996@gmail.com">Lu Zhiyuan</maintainer>
+  <!-- The package, then what it carries: cpp-httplib and nlohmann/json under
+       third_party, and the Model Context Protocol logo, see icons/NOTICE.md. -->
   <license>Apache License 2.0</license>
+  <license>MIT</license>
+
+  <url type="website">https://github.com/nicholaslu/rviz_mcp_server</url>
+  <url type="repository">https://github.com/nicholaslu/rviz_mcp_server</url>
+  <url type="bugtracker">https://github.com/nicholaslu/rviz_mcp_server/issues</url>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>pluginlib</depend>
+  <depend>qtbase5-dev</depend>
+  <depend>rclcpp</depend>
   <depend>rviz_common</depend>
   <depend>rviz_default_plugins</depend>
+  <depend>rviz_ogre_vendor</depend>
   <depend>rviz_rendering</depend>
   <depend>tf2</depend>
-  <depend>qtbase5-dev</depend>
+  <depend>zlib</depend>
+
+  <!-- For the panel's icon, which is SVG. -->
+  <exec_depend>libqt5-svg</exec_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_copyright</test_depend>
