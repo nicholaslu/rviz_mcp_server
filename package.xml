@@ -32,6 +32,7 @@
   <depend>rviz_ogre_vendor</depend>
   <depend>rviz_rendering</depend>
   <depend>tf2</depend>
+  <depend>tinyxml2_vendor</depend>
   <depend>zlib</depend>
 
   <!-- For the panel's icon, which is SVG. -->

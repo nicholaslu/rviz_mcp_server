@@ -102,12 +102,16 @@ void registerDisplayTools(
 
   add(
     registry, "list_display_classes", "List display classes",
-    "The kinds of display add_display can add, and what each shows.",
+    "The kinds of display add_display can add, what each shows and the message types it takes.",
       objectSchema(Json::object()), true,
     [s](const Json &) {
       Json classes = Json::array();
       for (const auto & item : s->displayClasses()) {
-        classes.push_back(Json{{"class_id", item.class_id}, {"description", item.description}});
+        Json entry{{"class_id", item.class_id}, {"description", item.description}};
+        if (!item.message_types.empty()) {
+          entry["message_types"] = item.message_types;
+        }
+        classes.push_back(std::move(entry));
       }
       return ToolResult::json(Json{{"classes", std::move(classes)}});
     });

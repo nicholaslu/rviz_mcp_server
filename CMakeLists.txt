@@ -79,6 +79,8 @@ if(RVIZ_MCP_WITH_RVIZ)
   find_package(rviz_default_plugins REQUIRED)
   find_package(rviz_rendering REQUIRED)
   find_package(tf2 REQUIRED)
+  find_package(tinyxml2_vendor REQUIRED)
+  find_package(TinyXML2 REQUIRED)  # provided by tinyxml2_vendor
 
   # Qt's meta-object compiler is for the panel alone; nothing else declares a
   # signal or a slot.
@@ -87,6 +89,7 @@ if(RVIZ_MCP_WITH_RVIZ)
     src/context_scene.cpp
     src/display_tools.cpp
     src/editing_tools.cpp
+    src/manifest_types.cpp
     src/mcp_host.cpp
     src/publish_tools.cpp
     src/rviz_tools.cpp
@@ -107,7 +110,7 @@ if(RVIZ_MCP_WITH_RVIZ)
     rviz_rendering::rviz_rendering
     tf2::tf2
   )
-  target_link_libraries(rviz_mcp_tools PRIVATE rclcpp::rclcpp)
+  target_link_libraries(rviz_mcp_tools PRIVATE rclcpp::rclcpp tinyxml2::tinyxml2)
   list(APPEND rviz_mcp_targets rviz_mcp_tools)
 
   # The panel is a widget, so it is built only where rviz_common has widgets;
@@ -244,6 +247,12 @@ if(BUILD_TESTING)
     ament_add_gtest(editing_tools_test test/editing_tools_test.cpp)
     if(TARGET editing_tools_test)
       target_link_libraries(editing_tools_test rviz_mcp_tools)
+    endif()
+
+    ament_add_gtest(manifest_types_test test/manifest_types_test.cpp src/manifest_types.cpp)
+    if(TARGET manifest_types_test)
+      target_link_libraries(manifest_types_test tinyxml2::tinyxml2)
+      target_include_directories(manifest_types_test PRIVATE src)
     endif()
 
     ament_add_gtest(publish_tools_test test/publish_tools_test.cpp)

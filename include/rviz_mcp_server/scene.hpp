@@ -39,6 +39,8 @@ struct DisplayClass
 {
   std::string class_id;
   std::string description;
+  /// What Add Display's "By topic" tab would offer it for; often none.
+  std::vector<std::string> message_types;
 };
 
 struct ToolEntry

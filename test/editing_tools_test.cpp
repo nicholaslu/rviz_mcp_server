@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -138,7 +139,7 @@ public:
   rviz_common::DisplayGroup * root() override {return &group;}
   std::vector<DisplayClass> displayClasses() override
   {
-    return {{"test/Fake", "A fake."}, {"test/Broken", "Fails."}};
+    return {{"test/Fake", "A fake.", {"test/msg/Cloud"}}, {"test/Broken", "Fails.", {}}};
   }
   rviz_common::Display * makeDisplay(const std::string & class_id, std::string * error) override
   {
@@ -283,6 +284,25 @@ TEST_F(EditingToolsTest, ListsTheClassesThatCanBeAdded)
   const auto result = call("list_display_classes");
   EXPECT_EQ("test/Fake", result.structured["classes"][0]["class_id"]);
   EXPECT_EQ("A fake.", result.structured["classes"][0]["description"]);
+  EXPECT_EQ(Json::array({"test/msg/Cloud"}), result.structured["classes"][0]["message_types"]);
+  EXPECT_FALSE(result.structured["classes"][1].contains("message_types"));
+}
+
+/// The real classes, as found on this system; listing them needs no running RViz.
+TEST_F(EditingToolsTest, KnowsWhatTheClassesOfRVizShow)
+{
+  std::map<std::string, std::vector<std::string>> types;
+  for (const auto & item : makeContextScene(nullptr)->displayClasses()) {
+    types[item.class_id] = item.message_types;
+  }
+  ASSERT_EQ(1u, types.count("rviz_common/Group"));
+  EXPECT_EQ(
+    std::vector<std::string>{"sensor_msgs/msg/LaserScan"},
+    types["rviz_default_plugins/LaserScan"]);
+  EXPECT_EQ(
+    std::vector<std::string>{"nav_msgs/msg/OccupancyGrid"}, types["rviz_default_plugins/Map"]);
+  EXPECT_EQ(
+    std::vector<std::string>{"tf2_msgs/msg/TFMessage"}, types["rviz_default_plugins/TF"]);
 }
 
 TEST_F(EditingToolsTest, AddsADisplayUnderANameOfItsOwn)

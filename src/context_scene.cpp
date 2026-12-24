@@ -14,12 +14,15 @@
 
 #include <exception>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include <QString>  // NOLINT: cpplint cannot handle the include order here
+#include <QStringList>  // NOLINT
 
 #include "rviz_common/config.hpp"
 #include "rviz_common/display.hpp"
@@ -34,12 +37,35 @@
 #include "rviz_common/yaml_config_reader.hpp"
 #include "rviz_common/yaml_config_writer.hpp"
 #include "rviz_mcp_server/scene.hpp"
+#include "manifest_types.hpp"
 
 namespace rviz_mcp_server
 {
 
 namespace
 {
+
+/// Only some versions of rviz_common know what a class linked into the program
+/// shows; a class from a plugin library has it in its description file.
+template<typename Factory, typename = void>
+struct TellsBuiltInTypes : std::false_type {};
+
+template<typename Factory>
+struct TellsBuiltInTypes<Factory, std::void_t<
+    decltype(std::declval<const Factory &>().getBuiltInClassMessageTypes(QString()))>>
+  : std::true_type {};
+
+template<typename Factory>
+std::vector<std::string> builtInTypes(const Factory & factory, const QString & class_id)
+{
+  std::vector<std::string> types;
+  if constexpr (TellsBuiltInTypes<Factory>::value) {
+    for (const auto & type : factory.getBuiltInClassMessageTypes(class_id)) {
+      types.push_back(fullTypeName(type.toStdString()));
+    }
+  }
+  return types;
+}
 
 class ContextScene : public Scene
 {
@@ -55,7 +81,8 @@ public:
     std::vector<DisplayClass> classes;
     for (const auto & plugin : factory().getDeclaredPlugins()) {
       classes.push_back(
-        {plugin.id.toStdString(), plugin.description.simplified().toStdString()});
+        {plugin.id.toStdString(), plugin.description.simplified().toStdString(),
+          messageTypes(plugin.id)});
     }
     return classes;
   }
@@ -214,6 +241,24 @@ public:
   }
 
 private:
+  std::vector<std::string> messageTypes(const QString & class_id)
+  {
+    std::vector<std::string> types = builtInTypes(factory(), class_id);
+    if (!types.empty()) {
+      return types;
+    }
+    const std::string path = factory().getPluginManifestPath(class_id).toStdString();
+    if (path.empty()) {
+      return types;
+    }
+    auto known = manifests_.find(path);
+    if (known == manifests_.end()) {
+      known = manifests_.emplace(path, manifestMessageTypes(path)).first;
+    }
+    const auto found = known->second.find(class_id.toStdString());
+    return found == known->second.end() ? types : found->second;
+  }
+
   /// Its own, rather than the visualization manager's, whose DisplayFactory
   /// header rviz_common keeps to itself; rviz_bridge does the same. Made when
   /// first needed, on RViz's thread.
@@ -222,6 +267,10 @@ private:
     if (!factory_) {
       factory_ = std::make_unique<rviz_common::PluginlibFactory<rviz_common::Display>>(
         "rviz_common", "rviz_common::Display");
+      // The one class rviz_common's factory for displays adds itself.
+      factory_->addBuiltInClass(
+        "rviz_common", "Group", "A container for Displays",
+        []() -> rviz_common::Display * {return new rviz_common::DisplayGroup();});
     }
     return *factory_;
   }
@@ -252,6 +301,7 @@ private:
   rviz_common::DisplayContext * context_;
   ConfigFiles files_;
   std::unique_ptr<rviz_common::PluginlibFactory<rviz_common::Display>> factory_;
+  std::map<std::string, std::map<std::string, std::vector<std::string>>> manifests_;
 };
 
 }  // namespace
