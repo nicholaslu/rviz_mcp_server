@@ -246,6 +246,12 @@ if(BUILD_TESTING)
         target_link_libraries(frame_file_test rviz_mcp_panel)
         target_include_directories(frame_file_test PRIVATE src)
       endif()
+
+      ament_add_gtest(view_notice_test test/view_notice_test.cpp src/view_notice.cpp)
+      if(TARGET view_notice_test)
+        target_link_libraries(view_notice_test Qt5::Widgets)
+        target_include_directories(view_notice_test PRIVATE src)
+      endif()
     endif()
 
     ament_add_gtest(mcp_host_test test/mcp_host_test.cpp)
