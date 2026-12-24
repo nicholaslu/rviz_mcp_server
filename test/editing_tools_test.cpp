@@ -694,6 +694,23 @@ TEST_F(EditingToolsTest, FollowsTheGroupADisplayIsMovedInto)
   EXPECT_EQ(true, moved.structured["enabled"]);
   EXPECT_EQ(before + 2, display->switched);
   EXPECT_TRUE(display->running);
+
+  // Its own checkbox is left as it was, so a saved file does not change with the
+  // group; and it can be set while the group is off.
+  call("move_display", Json{{"display", "Cloud"}, {"group", "Off"}});
+  EXPECT_TRUE(display->getBool());
+  auto set = call("set_display_enabled", Json{{"display", "Off/Cloud"}, {"enabled", false}});
+  EXPECT_FALSE(display->getBool());
+  EXPECT_FALSE(set.structured.contains("note"));
+  set = call("set_display_enabled", Json{{"display", "Off/Cloud"}, {"enabled", true}});
+  EXPECT_TRUE(display->getBool());
+  EXPECT_EQ(false, set.structured["enabled"]);
+  EXPECT_TRUE(set.structured.contains("note"));
+  call("set_display_enabled", Json{{"display", "Off/Cloud"}, {"enabled", false}});
+  EXPECT_EQ(
+    false,
+        call("move_display", Json{{"display", "Off/Cloud"}, {"group", ""}}).structured["enabled"]);
+  EXPECT_FALSE(display->getBool());
 }
 
 TEST_F(EditingToolsTest, RefusesAMoveThatCannotBe)

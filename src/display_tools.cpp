@@ -662,10 +662,18 @@ void registerDisplayTools(
       if (!found.display) {
         return found.failure;
       }
-      found.display->setEnabled(enabled->get<bool>());
+      // The checkbox itself: setEnabled() goes by whether the display runs, which
+      // in a group that is off it does not, ticked or not.
+      const bool wanted_state = enabled->get<bool>();
+      if (found.display->getBool() != wanted_state) {
+        found.display->setValue(wanted_state);
+      }
       changed(*s, *history);
-      return ToolResult::json(
-        Json{{"display", found.path}, {"enabled", found.display->isEnabled()}});
+      Json result{{"display", found.path}, {"enabled", found.display->isEnabled()}};
+      if (wanted_state && !found.display->isEnabled()) {
+        result["note"] = "It is ticked, and stays off while its group is off.";
+      }
+      return ToolResult::json(result);
     });
 
   add(
