@@ -36,6 +36,7 @@
 #include "rviz_common/properties/property.hpp"
 #include "rviz_common/properties/quaternion_property.hpp"
 #include "rviz_common/properties/status_list.hpp"
+#include "rviz_common/render_panel.hpp"
 #include "rviz_common/properties/status_property.hpp"
 #include "rviz_common/properties/string_property.hpp"
 #include "rviz_common/properties/vector_property.hpp"
@@ -308,15 +309,11 @@ Json tfFramesJson(DisplayContext * context)
   return result;
 }
 
-ToolResult captureViewResult(DisplayContext * context, int max_width)
+ToolResult pictureResult(
+  const std::optional<CapturedView> & view, const std::string & what, int max_width)
 {
-  std::string error;
-  const auto view = captureView(context, max_width, &error);
-  if (!view) {
-    return ToolResult::error(error);
-  }
   ToolResult result = ToolResult::image(base64Encode(view->png), "image/png");
-  std::string note = "The 3D view, " + std::to_string(view->width) + "x" +
+  std::string note = what + ", " + std::to_string(view->width) + "x" +
     std::to_string(view->height);
   if (view->width != view->full_width) {
     note += " (" + std::to_string(view->full_width) + "x" + std::to_string(view->full_height) +
@@ -326,6 +323,53 @@ ToolResult captureViewResult(DisplayContext * context, int max_width)
   }
   result.content.push_back(Json{{"type", "text"}, {"text", note + "."}});
   return result;
+}
+
+ToolResult captureViewResult(DisplayContext * context, int max_width)
+{
+  std::string error;
+  const auto view = captureView(context, max_width, &error);
+  return view ? pictureResult(view, "The 3D view", max_width) : ToolResult::error(error);
+}
+
+/// The window a display draws into, or nullptr.
+rviz_common::RenderPanel * windowOf(Display * display)
+{
+#ifdef RVIZ_NO_QT_WIDGETS
+  return display->getAssociatedRenderPanel();
+#else
+  return qobject_cast<rviz_common::RenderPanel *>(display->getAssociatedWidget());
+#endif
+}
+
+ToolResult captureDisplayResult(
+  DisplayContext * context, const std::string & wanted, int max_width)
+{
+  const Found found = findDisplay(context->getRootDisplayGroup(), wanted);
+  if (!found.display) {
+    return found.failure;
+  }
+  auto * panel = windowOf(found.display);
+  if (!panel) {
+    return ToolResult::error(
+      "'" + found.path + "' has no window of its own, as Image and Camera displays do. Leave "
+      "out 'display' for the 3D view.");
+  }
+  if (const auto reason = noPictureReason(
+      found.path, found.display->getClassId().toStdString(), found.display->isEnabled(),
+      statusJson(found.display)))
+  {
+    return ToolResult::error(*reason);
+  }
+#ifndef RVIZ_NO_QT_WIDGETS
+  if (!panel->isVisible()) {
+    return ToolResult::error("The window of '" + found.path + "' is not showing.");
+  }
+#endif
+  std::string error;
+  const auto view = capturePanel(panel, max_width, &error);
+  return view ? pictureResult(view, "The window of '" + found.path + "'", max_width) :
+         ToolResult::error(error);
 }
 
 Tool makeTool(
@@ -519,11 +563,14 @@ void registerRvizTools(ToolRegistry & registry, DisplayContext * context)
   registry.add(
     makeTool(
       "capture_view", "Capture the 3D view",
-      "A PNG of the 3D view as it is now.",
+      "A PNG of the 3D view as it is now, or with 'display', of an Image or Camera display's "
+      "window.",
       Json{{"type", "object"},
         {"properties", Json{{"max_width", Json{{"type", "integer"}, {"minimum", 64},
               {"maximum", 4096}, {"default", 1280},
-              {"description", "Scale down to at most this width."}}}}},
+              {"description", "Scale down to at most this width."}}},
+            {"display", Json{{"type", "string"},
+                {"description", "Name or path of an Image or Camera display."}}}}},
         {"additionalProperties", false}},
       true,
       [context](const Json & arguments) {
@@ -534,7 +581,13 @@ void registerRvizTools(ToolRegistry & registry, DisplayContext * context)
           }
           max_width = std::clamp(arguments["max_width"].get<int>(), 64, 4096);
         }
-        return captureViewResult(context, max_width);
+        if (!arguments.contains("display")) {
+          return captureViewResult(context, max_width);
+        }
+        if (!arguments["display"].is_string()) {
+          return ToolResult::error("'display' must be the name or path of a display.");
+        }
+        return captureDisplayResult(context, arguments["display"].get<std::string>(), max_width);
       }));
 }
 

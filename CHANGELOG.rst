@@ -13,6 +13,7 @@ Forthcoming
 * Results take fewer bytes: they are no longer indented, and ``add_display`` and
   ``set_property`` leave out the properties' descriptions, which
   ``get_display`` still gives.
+* ``capture_view`` can capture an Image or Camera display's window.
 
 0.1.0 (2026-12-24)
 ------------------

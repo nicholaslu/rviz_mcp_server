@@ -107,8 +107,57 @@ bool pngSize(const std::string & png, int * width, int * height)
   return true;
 }
 
+std::optional<std::string> noPictureReason(
+  const std::string & path, const std::string & class_id, bool enabled, const Json & status)
+{
+  const bool camera = class_id == "rviz_default_plugins/Camera";
+  if (!camera && class_id != "rviz_default_plugins/Image") {
+    return std::nullopt;  // another kind of window: nothing is known of it
+  }
+  if (!enabled) {
+    return "'" + path + "' is not enabled; set_display_enabled turns it on, which also shows "
+           "its window.";
+  }
+  bool received = false;
+  std::string topic;
+  std::string calibration;
+  for (const auto & message : status.value("messages", Json::array())) {
+    const std::string name = message.value("name", "");
+    const std::string said = message.value("text", "");
+    if (name == "Topic") {
+      topic = said;
+      // As RViz counts them: "12 messages received at 10.0 hz."
+      received = said.find(" messages received") != std::string::npos &&
+        said.find_first_not_of('0') < said.find(' ');
+    } else if (camera && name == "Camera Info" && message.value("level", "ok") != "ok") {
+      calibration = said;
+    }
+  }
+  if (!received) {
+    return "'" + path + "' has received no image yet" +
+           (topic.empty() ? "." : "; its Topic status says: " + topic);
+  }
+  if (!calibration.empty()) {
+    return "'" + path + "' cannot place its image: " + calibration;
+  }
+  return std::nullopt;
+}
+
 std::optional<CapturedView> captureView(
   rviz_common::DisplayContext * context, int max_width, std::string * error)
+{
+  auto * panel = context ? context->getViewManager()->getRenderPanel() : nullptr;
+  if (!panel) {
+    if (error) {
+      *error = "RViz has no 3D view to capture.";
+    }
+    return std::nullopt;
+  }
+  return capturePanel(panel, max_width, error);
+}
+
+std::optional<CapturedView> capturePanel(
+  rviz_common::RenderPanel * panel, int max_width, std::string * error)
 {
   auto fail = [&](const std::string & reason) -> std::optional<CapturedView> {
       if (error) {
@@ -116,9 +165,11 @@ std::optional<CapturedView> captureView(
       }
       return std::nullopt;
     };
-  auto * panel = context ? context->getViewManager()->getRenderPanel() : nullptr;
-  if (!panel) {
-    return fail("RViz has no 3D view to capture.");
+  auto * window = panel ? panel->getRenderWindow() : nullptr;
+  // A window that was never shown has nothing to draw into, and writing it
+  // out would take RViz down.
+  if (!window || !rviz_rendering::RenderWindowOgreAdapter::getOgreViewport(window)) {
+    return fail("That window has not been shown yet, so there is nothing in it.");
   }
   ScratchDirectory directory;
   if (!directory.valid()) {
@@ -126,14 +177,14 @@ std::optional<CapturedView> captureView(
   }
   const std::string path = directory.file("view.png");
   try {
-    panel->getRenderWindow()->captureScreenShot(path);
+    window->captureScreenShot(path);
   } catch (const std::exception & problem) {
-    return fail(std::string("Capturing the view failed: ") + problem.what());
+    return fail(std::string("Capturing it failed: ") + problem.what());
   }
   auto bytes = readFile(path);
   CapturedView view;
   if (!bytes || !pngSize(*bytes, &view.full_width, &view.full_height)) {
-    return fail("RViz did not produce an image of the view.");
+    return fail("RViz did not produce an image of it.");
   }
   view.png = std::move(*bytes);
   view.width = view.full_width;

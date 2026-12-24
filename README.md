@@ -132,7 +132,7 @@ others read RViz or change what it shows.
 | `get_global_options` | Fixed frame, background color, frame rate, and the global status |
 | `set_fixed_frame` | Changes the fixed frame; nothing is published and no robot moves |
 | `list_tf_frames` | The TF frames with their parents, and whether each has a transform to the fixed frame, with the reason when it does not |
-| `capture_view` | A PNG of the 3D view, scaled to at most `max_width` pixels |
+| `capture_view` | A PNG of the 3D view, or with `display`, of an Image or Camera display's window, scaled to at most `max_width` pixels |
 | `list_display_classes` | The kinds of display that can be added, with the message types each takes |
 | `add_display` | As the Displays panel's Add or Duplicate: by `class_id`, by `topic` (which picks the class), or `copy_of` another, with the name, group and properties in the same call. Nothing is added if any part is wrong |
 | `remove_display`, `set_display_enabled` | As Remove and the checkbox |

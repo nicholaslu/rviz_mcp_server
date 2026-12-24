@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <memory>
 #include <string>
 
@@ -193,6 +194,44 @@ TEST(ViewCaptureTest, RefusesWhatIsNotAPng)
   std::string empty = truncated + std::string("\x00\x00\x00\x0d", 4) + "IHDR" +
     std::string(8, '\0');
   EXPECT_FALSE(pngSize(empty, &width, &height));
+}
+
+Json statusOf(std::initializer_list<std::array<const char *, 3>> entries)
+{
+  Json messages = Json::array();
+  for (const auto & entry : entries) {
+    messages.push_back(Json{{"name", entry[0]}, {"level", entry[1]}, {"text", entry[2]}});
+  }
+  return Json{{"level", "ok"}, {"messages", messages}};
+}
+
+TEST(NoPictureTest, SaysWhyAnImageWindowHasNothingToShow)
+{
+  const std::string image = "rviz_default_plugins/Image";
+  const std::string camera = "rviz_default_plugins/Camera";
+  const Json got = statusOf({{"Topic", "ok", "12 messages received at 10.0 hz."}});
+
+  EXPECT_FALSE(noPictureReason("I", image, true, got));
+  EXPECT_NE(std::string::npos, noPictureReason("I", image, false, got)->find("not enabled"));
+
+  for (const Json & nothing : {statusOf({}), statusOf({{"Topic", "ok", "OK"}}),
+      statusOf({{"Topic", "ok", "0 messages received"}})})
+  {
+    const auto reason = noPictureReason("I", image, true, nothing);
+    ASSERT_TRUE(reason) << nothing.dump();
+    EXPECT_NE(std::string::npos, reason->find("no image yet"));
+  }
+
+  const Json uncalibrated = statusOf(
+    {{"Topic", "ok", "3 messages received"},
+      {"Camera Info", "warning", "No CameraInfo received."}});
+  EXPECT_NE(
+    std::string::npos,
+    noPictureReason("C", camera, true, uncalibrated)->find("No CameraInfo received."));
+  EXPECT_FALSE(noPictureReason("I", image, true, uncalibrated));
+
+  // Of a window of another kind nothing is known, so it is taken as it is.
+  EXPECT_FALSE(noPictureReason("O", "other/Window", true, statusOf({})));
 }
 
 TEST(ToolTextTest, ListingDisplaysSaysWhatNoMessagesDoNotProve)

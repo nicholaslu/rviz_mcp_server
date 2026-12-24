@@ -18,9 +18,12 @@
 #include <optional>
 #include <string>
 
+#include "rviz_mcp_server/tool.hpp"
+
 namespace rviz_common
 {
 class DisplayContext;
+class RenderPanel;
 }  // namespace rviz_common
 
 namespace rviz_mcp_server
@@ -48,6 +51,16 @@ struct CapturedView
 /// On failure returns nothing and says why in `error`.
 std::optional<CapturedView> captureView(
   rviz_common::DisplayContext * context, int max_width, std::string * error);
+
+/// captureView() for the window a display draws into, as Image and Camera do.
+std::optional<CapturedView> capturePanel(
+  rviz_common::RenderPanel * panel, int max_width, std::string * error);
+
+/// Why the window of an Image or Camera display holds no picture worth
+/// returning, or nothing: it is off, no image has come, or a camera lacks the
+/// CameraInfo it places one with. `status` is as statusJson() gives it.
+std::optional<std::string> noPictureReason(
+  const std::string & path, const std::string & class_id, bool enabled, const Json & status);
 
 /// The size a PNG's header gives. False if `png` does not begin as one.
 bool pngSize(const std::string & png, int * width, int * height);
