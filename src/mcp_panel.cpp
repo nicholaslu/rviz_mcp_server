@@ -25,6 +25,7 @@
 #include <QClipboard>  // NOLINT
 #include <QDateTime>  // NOLINT
 #include <QFormLayout>  // NOLINT
+#include <QGroupBox>  // NOLINT
 #include <QHBoxLayout>  // NOLINT
 #include <QHeaderView>  // NOLINT
 #include <QLabel>  // NOLINT
@@ -32,12 +33,20 @@
 #include <QMainWindow>  // NOLINT
 #include <QMessageBox>  // NOLINT
 #include <QMetaObject>  // NOLINT
+#include <QPainter>  // NOLINT
 #include <QPointer>  // NOLINT
 #include <QPushButton>  // NOLINT
+#include <QScrollBar>  // NOLINT
 #include <QSpinBox>  // NOLINT
 #include <QStatusBar>  // NOLINT
-#include <QTableWidget>  // NOLINT
+#include <QStyle>  // NOLINT
+#include <QStyledItemDelegate>  // NOLINT
+#include <QTextDocument>  // NOLINT
+#include <QTextLayout>  // NOLINT
 #include <QTimer>  // NOLINT
+#include <QToolButton>  // NOLINT
+#include <QTreeWidget>  // NOLINT
+#include <QtMath>  // NOLINT
 #include <QVBoxLayout>  // NOLINT
 
 #include "pluginlib/class_list_macros.hpp"
@@ -55,8 +64,12 @@ namespace
 {
 
 constexpr int kDefaultPort = 8931;
-// The newest calls are kept; a long session does not grow the table without bound.
+// The newest calls are kept; a long session does not grow the list without bound.
 constexpr int kMaxCallRows = 500;
+// The columns of the list of calls.
+constexpr int kCallColumn = 0;
+constexpr int kResultColumn = 1;
+constexpr int kTimeColumn = 2;
 // How long before a question about the robot can be allowed, and how far from
 // the window's lower edge it is put.
 constexpr int kArmDelayMs = 1500;
@@ -64,84 +77,261 @@ constexpr int kArmMargin = 40;
 const char kWarningStyle[] =
   "background: #c0392b; color: white; font-weight: bold; padding: 4px; border-radius: 4px;";
 
-QLineEdit * readOnlyLine(const QString & placeholder)
+/// A small button that copies a line. Its two sheets are drawn when it is
+/// painted, in the palette's colour, so they follow a light or dark appearance.
+class CopyButton : public QToolButton
 {
-  auto * line = new QLineEdit();
-  line->setReadOnly(true);
-  line->setPlaceholderText(placeholder);
-  return line;
-}
+public:
+  explicit CopyButton(QLineEdit * line)
+  {
+    setAutoRaise(true);
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    connect(
+      this, &QToolButton::clicked, line, [line] {
+        QApplication::clipboard()->setText(line->text());
+      });
+  }
 
-QWidget * withCopyButton(QLineEdit * line)
+  QSize sizeHint() const override
+  {
+    const int side = fontMetrics().height() + 8;
+    return QSize(side, side);
+  }
+
+  QSize minimumSizeHint() const override {return sizeHint();}
+
+protected:
+  void paintEvent(QPaintEvent * event) override
+  {
+    QToolButton::paintEvent(event);
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const qreal unit = height() / 20.0;
+    painter.translate((width() - 20 * unit) / 2, 0);
+    painter.setPen(
+      QPen(
+        palette().color(QPalette::ButtonText), 1.3 * unit, Qt::SolidLine, Qt::RoundCap,
+        Qt::RoundJoin));
+    // The sheet in front, and what shows of the one behind it.
+    painter.drawRoundedRect(QRectF(7 * unit, 7 * unit, 8 * unit, 9 * unit), unit, unit);
+    const QPointF behind[] = {
+      {7 * unit, 13 * unit}, {4 * unit, 13 * unit}, {4 * unit, 4 * unit},
+      {12 * unit, 4 * unit}, {12 * unit, 7 * unit}};
+    painter.drawPolyline(behind, 5);
+  }
+};
+
+QWidget * lineWithCopyButton(QLineEdit ** line, const QString & name)
 {
+  *line = new QLineEdit();
+  (*line)->setReadOnly(true);
+  (*line)->setAccessibleName(name);
   auto * row = new QWidget();
   auto * layout = new QHBoxLayout(row);
   layout->setContentsMargins(0, 0, 0, 0);
-  layout->addWidget(line);
-  auto * copy = new QPushButton("Copy");
-  QObject::connect(
-    copy, &QPushButton::clicked, line, [line] {
-      QApplication::clipboard()->setText(line->text());
-    });
+  layout->setSpacing(4);
+  layout->addWidget(*line);
+  auto * copy = new CopyButton(*line);
+  copy->setToolTip("Copy");
+  copy->setAccessibleName("Copy " + name);
   layout->addWidget(copy);
   return row;
 }
+
+/// From the start, which is what tells two addresses apart, and in full on hover.
+void showText(QLineEdit * line, const QString & text)
+{
+  line->setText(text);
+  line->setCursorPosition(0);
+  line->setToolTip(Qt::mightBeRichText(text) ? Qt::convertFromPlainText(text) : text);
+}
+
+// A form that fills the panel's width, on the Mac too.
+QFormLayout * leftForm()
+{
+  auto * form = new QFormLayout();
+  form->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
+  form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+  form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  return form;
+}
+
+/// Wraps the text of the list of calls rather than cut it: in a narrow panel a
+/// tool's name, an outcome or the arguments would otherwise end in "...".
+class WrappingDelegate : public QStyledItemDelegate
+{
+public:
+  explicit WrappingDelegate(QTreeWidget * tree)
+  : QStyledItemDelegate(tree), tree_(tree) {}
+
+  QSize sizeHint(const QStyleOptionViewItem & option, const QModelIndex & index) const override
+  {
+    QStyleOptionViewItem item = option;
+    initStyleOption(&item, index);
+    const int margin = margins(item);
+    if (index.column() == kTimeColumn && !index.parent().isValid()) {
+      return QSize(
+        item.fontMetrics.horizontalAdvance(item.text) + 2 * margin + 1,
+        item.fontMetrics.height() + 4);
+    }
+    int width = tree_->columnWidth(index.column());
+    if (index.parent().isValid()) {
+      width = tree_->header()->length() - 2 * tree_->indentation();
+    } else if (index.column() == kCallColumn) {
+      width -= tree_->indentation();
+    }
+    QTextLayout layout;
+    const int height = qCeil(layOut(layout, item.text, item.font, width - 2 * margin));
+    return QSize(width, height + 4);
+  }
+
+  void paint(
+    QPainter * painter, const QStyleOptionViewItem & option,
+    const QModelIndex & index) const override
+  {
+    QStyleOptionViewItem item = option;
+    initStyleOption(&item, index);
+    const QString text = item.text;
+    item.text.clear();
+    const QStyle * style = item.widget ? item.widget->style() : QApplication::style();
+    style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
+
+    const int margin = margins(item);
+    const QRect area = item.rect.adjusted(margin, 2, -margin, -2);
+    QTextLayout layout;
+    layOut(layout, text, item.font, area.width());
+    painter->save();
+    painter->setClipRect(item.rect);
+    painter->setPen(item.palette.color(QPalette::Text));
+    layout.draw(painter, area.topLeft());
+    painter->restore();
+  }
+
+private:
+  static int margins(const QStyleOptionViewItem & item)
+  {
+    const QStyle * style = item.widget ? item.widget->style() : QApplication::style();
+    return style->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, item.widget) + 1;
+  }
+
+  // Lines of at most `width`, broken after a word or an underscore and, for
+  // what has neither, anywhere. Returns their height.
+  static qreal layOut(QTextLayout & layout, QString text, const QFont & font, int width)
+  {
+    text.replace('_', QString("_") + QChar(0x200B));
+    text.replace('\n', QChar::LineSeparator);
+    QTextOption wrap;
+    wrap.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    layout.setText(text);
+    layout.setFont(font);
+    layout.setTextOption(wrap);
+    qreal height = 0;
+    layout.beginLayout();
+    for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+      line.setLineWidth(qMax(width, 1));
+      line.setPosition(QPointF(0, height));
+      height += line.height();
+    }
+    layout.endLayout();
+    return height;
+  }
+
+  QTreeWidget * tree_;
+};
 
 }  // namespace
 
 McpPanel::McpPanel(QWidget * parent)
 : rviz_common::Panel(parent)
 {
+  // The groups, their order and their words are those of RViz Mercury's panel.
   auto * layout = new QVBoxLayout(this);
 
   toggle_ = new QPushButton("Start server");
   toggle_->setCheckable(true);
   layout->addWidget(toggle_);
 
-  auto * form = new QFormLayout();
+  auto * server = new QGroupBox("Server");
+  auto * server_layout = new QVBoxLayout(server);
+  auto * port_form = leftForm();
   port_ = new QSpinBox();
   port_->setRange(1, 65535);
   port_->setValue(kDefaultPort);
-  form->addRow("Port", port_);
+  port_form->addRow("Port", port_);
+  server_layout->addLayout(port_form);
 
-  network_ = new QCheckBox("Allow other computers on the network");
+  network_ = new QCheckBox("Allow other computers");
   network_->setToolTip(
-    "Listens on every network interface instead of this computer only. Needs the token below.");
-  form->addRow(network_);
-
-  url_ = readOnlyLine("The address appears when the server is running");
-  form->addRow("Address", withCopyButton(url_));
-  token_text_ = readOnlyLine("A token is made when the network is allowed");
-  form->addRow("Token", withCopyButton(token_text_));
-  command_ = readOnlyLine("The command to add this server to Claude Code");
-  form->addRow("Claude Code", withCopyButton(command_));
-  layout->addLayout(form);
-
-  status_ = new QLabel("Stopped.");
-  status_->setWordWrap(true);
-  layout->addWidget(status_);
+    "Listens on every network interface instead of this computer only. "
+    "Every request then needs the token.");
+  server_layout->addWidget(network_);
 
   unasked_ = new QCheckBox("Publish without asking");
   unasked_->setToolTip(
     "Goals, pose estimates and points from the AI are sent without asking you. "
     "The AI can turn this on too. Not saved, and off again when the server stops.");
-  layout->addWidget(unasked_);
+  server_layout->addWidget(unasked_);
   warning_ = new QLabel(
-    "The AI can send goals, pose estimates and points without asking. "
-    "A robot may move with nobody checking.");
+    "The AI can send goals and points without asking. A robot may move with nobody checking.");
   warning_->setWordWrap(true);
   warning_->setStyleSheet(kWarningStyle);
-  layout->addWidget(warning_);
+  server_layout->addWidget(warning_);
 
-  calls_ = new QTableWidget(0, 6);
-  calls_->setHorizontalHeaderLabels({"Time", "Client", "Call", "Arguments", "Result", "ms"});
-  calls_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  calls_->setSelectionBehavior(QAbstractItemView::SelectRows);
-  calls_->verticalHeader()->hide();
-  calls_->horizontalHeader()->setStretchLastSection(false);
-  calls_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
-  layout->addWidget(calls_, 1);
+  error_ = new QLabel();
+  error_->setWordWrap(true);
+  error_->setStyleSheet("color: #c0392b;");
+  error_->hide();
+  server_layout->addWidget(error_);
+  status_ = new QLabel();
+  status_->setWordWrap(true);
+  server_layout->addWidget(status_);
+  layout->addWidget(server);
 
+  connection_ = new QGroupBox("Connect");
+  auto * connection_form = leftForm();
+  connection_->setLayout(connection_form);
+  connection_form->addRow("Address", lineWithCopyButton(&url_, "Address"));
+  token_row_ = lineWithCopyButton(&token_text_, "Token");
+  token_label_ = new QLabel("Token");
+  connection_form->addRow(token_label_, token_row_);
+  layout->addWidget(connection_);
+
+  auto * calls = new QGroupBox("Calls");
+  auto * calls_layout = new QVBoxLayout(calls);
+  no_calls_ = new QLabel();
+  no_calls_->setWordWrap(true);
+  no_calls_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+  calls_layout->addWidget(no_calls_);
+  calls_ = new QTreeWidget();
+  calls_->setColumnCount(3);
+  calls_->setHeaderLabels({"Call", "Result", "Time"});
+  calls_->setItemDelegate(new WrappingDelegate(calls_));
+  calls_->setSelectionMode(QAbstractItemView::NoSelection);
+  calls_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  calls_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  calls_->setIndentation(14);
+  calls_->setExpandsOnDoubleClick(false);  // a click already does
+  calls_->header()->setSectionsMovable(false);
+  calls_->header()->setStretchLastSection(false);
+  calls_->header()->setMinimumSectionSize(40);
+  calls_->header()->setSectionResizeMode(kCallColumn, QHeaderView::Stretch);
+  calls_->header()->setSectionResizeMode(kResultColumn, QHeaderView::Stretch);
+  calls_->header()->setSectionResizeMode(kTimeColumn, QHeaderView::ResizeToContents);
+  calls_layout->addWidget(calls_, 1);
+  layout->addWidget(calls, 1);
+
+  // A row's height depends on how wide its columns are.
+  connect(
+    calls_->header(), &QHeaderView::sectionResized, this, [this] {
+      QMetaObject::invokeMethod(calls_, "doItemsLayout", Qt::QueuedConnection);
+    });
+  connect(
+    calls_, &QTreeWidget::itemClicked, this, [](QTreeWidgetItem * item) {
+      if (!item->parent()) {
+        item->setExpanded(!item->isExpanded());
+      }
+    });
+  connect(network_, &QCheckBox::toggled, this, &McpPanel::showStatus);
   connect(toggle_, &QPushButton::toggled, this, &McpPanel::toggleServer);
   // toggled, not clicked: assistive technology toggles without clicking.
   connect(
@@ -283,7 +473,26 @@ void McpPanel::updateEnabledControls()
   toggle_->setText(running ? "Stop server" : "Start server");
   port_->setEnabled(!running);
   network_->setEnabled(!running);
+  connection_->setVisible(running);
+  showStatus();
+  showNoCalls();
   showSwitch();
+}
+
+void McpPanel::showStatus()
+{
+  status_->setText(
+    network_->isChecked() ?
+    "Other computers can connect, with the token below. Every request needs it." :
+    "Only this computer can connect.");
+}
+
+void McpPanel::showNoCalls()
+{
+  const bool none = calls_->topLevelItemCount() == 0;
+  no_calls_->setText(host_ ? "No client has called yet." : "Nothing yet.");
+  no_calls_->setVisible(none);
+  calls_->setVisible(!none);
 }
 
 void McpPanel::showSwitch()
@@ -311,7 +520,7 @@ void McpPanel::showSwitch()
 bool McpPanel::start()
 {
   if (!getDisplayContext()) {
-    setStatus("The panel is not attached to RViz yet.", true);
+    setError("The panel is not attached to RViz yet.");
     return false;
   }
   // The executor and the call listener are called from the server's threads;
@@ -334,16 +543,13 @@ bool McpPanel::start()
   std::string error;
   if (!host_->start(options, &error)) {
     host_.reset();
-    setStatus(
+    setError(
       QString("Could not start: %1. Another program may be using port %2.")
-      .arg(QString::fromStdString(error)).arg(port_->value()), true);
+      .arg(QString::fromStdString(error)).arg(port_->value()));
     return false;
   }
   showUrl();
-  setStatus(
-    network_->isChecked() ?
-    "Running, and open to the network: every request needs the token." :
-    "Running, for this computer only.");
+  setError(QString());
   return true;
 }
 
@@ -358,25 +564,23 @@ void McpPanel::stop()
     host_.reset();
     showSwitch();
   }
-  if (url_) {
-    url_->clear();
-    token_text_->clear();
-    command_->clear();
-    setStatus("Stopped.");
-  }
+  url_->clear();
+  token_text_->clear();
 }
 
 void McpPanel::showUrl()
 {
-  url_->setText(QString::fromStdString(host_->url()));
-  token_text_->setText(QString::fromStdString(host_->token()));
-  command_->setText(QString::fromStdString(host_->claudeCommand()));
+  showText(url_, QString::fromStdString(host_->url()));
+  const QString token = QString::fromStdString(host_->token());
+  showText(token_text_, token);
+  token_label_->setVisible(!token.isEmpty());
+  token_row_->setVisible(!token.isEmpty());
 }
 
-void McpPanel::setStatus(const QString & text, bool is_error)
+void McpPanel::setError(const QString & text)
 {
-  status_->setText(text);
-  status_->setStyleSheet(is_error ? "color: #c0392b;" : "");
+  error_->setText(text);
+  error_->setVisible(!text.isEmpty());
 }
 
 void McpPanel::showCall(const CallRecord & record)
@@ -391,21 +595,47 @@ void McpPanel::showCall(const CallRecord & record)
   const QString call = record.tool.empty() ?
     QString::fromStdString(record.method) : QString::fromStdString(record.tool);
 
-  calls_->insertRow(0);
-  const QStringList cells = {
-    QDateTime::fromMSecsSinceEpoch(when).toString("hh:mm:ss"),
-    QString::fromStdString(record.client),
-    call,
-    QString::fromStdString(record.arguments),
-    !record.outcome.empty() ? QString::fromStdString(record.outcome) :
-    record.is_error ? QString("error") : QString("ok"),
-    QString::number(record.duration_ms, 'f', 0),
-  };
-  for (int column = 0; column < cells.size(); ++column) {
-    calls_->setItem(0, column, new QTableWidgetItem(cells[column]));
+  auto * item = new QTreeWidgetItem(
+    QStringList{
+      call,
+      !record.outcome.empty() ? QString::fromStdString(record.outcome) :
+      record.is_error ? QString("error") : QString("ok"),
+      QDateTime::fromMSecsSinceEpoch(when).toString("hh:mm:ss")});
+  if (record.is_error) {
+    item->setForeground(kResultColumn, QBrush(QColor("#e0483a")));
   }
-  while (calls_->rowCount() > kMaxCallRows) {
-    calls_->removeRow(calls_->rowCount() - 1);
+  QStringList details{
+    "Client: " + (record.client.empty() ?
+    QString("unknown client") : QString::fromStdString(record.client))};
+  if (!record.arguments.empty()) {
+    details << "Arguments: " + QString::fromStdString(record.arguments);
+  }
+  details << "Took: " + QString::number(record.duration_ms, 'f', 0) + " ms";
+  for (const auto & detail : details) {
+    new QTreeWidgetItem(item, QStringList{detail});
+  }
+
+  // Someone who has scrolled down is reading: what is at the top of the list
+  // stays there. At the top, the newest call comes into view.
+  QScrollBar * bar = calls_->verticalScrollBar();
+  QTreeWidgetItem * first = bar->value() > 0 ? calls_->itemAt(0, 0) : nullptr;
+  const int first_y = first ? calls_->visualItemRect(first).y() : 0;
+
+  calls_->insertTopLevelItem(0, item);
+  for (int i = 0; i < item->childCount(); ++i) {
+    item->child(i)->setFirstColumnSpanned(true);
+  }
+  while (calls_->topLevelItemCount() > kMaxCallRows) {
+    QTreeWidgetItem * oldest = calls_->topLevelItem(calls_->topLevelItemCount() - 1);
+    if (first && (first == oldest || first->parent() == oldest)) {
+      first = nullptr;
+    }
+    delete oldest;
+  }
+  showNoCalls();
+  if (first) {
+    calls_->doItemsLayout();
+    bar->setValue(bar->value() + calls_->visualItemRect(first).y() - first_y);
   }
 }
 
