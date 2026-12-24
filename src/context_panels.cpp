@@ -33,12 +33,16 @@
 #include "rviz_common/panel.hpp"
 #include "rviz_common/visualization_frame.hpp"
 #include "rviz_common/window_manager_interface.hpp"
+
+#include "window_controls.hpp"  // NOLINT(build/include_subdir): private, beside this file
 #endif
 
 namespace rviz_mcp_server
 {
 
 #ifdef RVIZ_NO_QT_WIDGETS
+
+std::string contextOpenDialog() {return "";}
 
 std::optional<std::vector<PanelEntry>> contextPanels(rviz_common::DisplayContext *)
 {
@@ -125,6 +129,8 @@ bool fail(std::string * error, const std::string & why)
 }
 
 }  // namespace
+
+std::string contextOpenDialog() {return openDialogName();}
 
 std::optional<std::vector<PanelEntry>> contextPanels(rviz_common::DisplayContext * context)
 {

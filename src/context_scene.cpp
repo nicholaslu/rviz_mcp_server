@@ -274,6 +274,8 @@ public:
     context_->getToolManager()->removeTool(static_cast<int>(index));
   }
 
+  std::string openDialog() override {return contextOpenDialog();}
+
   bool paused() override
   {
     return context_->getFrameManager()->getPause();

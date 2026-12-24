@@ -123,6 +123,10 @@ public:
   virtual rviz_common::DisplayGroup * root() = 0;
 
   virtual std::vector<DisplayClass> displayClasses() = 0;
+  /// The dialog that is open, as "the dialog 'Name it'", or nothing. Whatever
+  /// opened it is waiting for it, and must not be destroyed meanwhile.
+  virtual std::string openDialog() {return "";}
+
   /// The ROS topics there are now, each with its message types.
   virtual std::map<std::string, std::vector<std::string>> topics() = 0;
   /// A display of this class, in no group yet, or nullptr with the reason.

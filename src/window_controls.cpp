@@ -906,7 +906,7 @@ void WindowControls::set(int id, const Json & value)
     }, Qt::QueuedConnection);
 }
 
-std::string WindowControls::openDialog()
+std::string openDialogName()
 {
   auto * dialog = openedDialog();
   if (!dialog) {
@@ -915,6 +915,8 @@ std::string WindowControls::openDialog()
   const std::string title = dialog->windowTitle().simplified().toStdString();
   return title.empty() ? "a dialog" : "the dialog '" + title + "'";
 }
+
+std::string WindowControls::openDialog() {return openDialogName();}
 
 void WindowControls::allowDialog()
 {

@@ -81,6 +81,10 @@ void add(
   Json schema, bool read_only, ToolHandler handler,
   decltype(Tool::confirmation) confirmation = nullptr);
 
+/// Refuses while a dialog is open: a display, a tool or a panel may be waiting
+/// for it, and to destroy that then would crash RViz.
+std::optional<ToolResult> dialogOpen(Scene & scene);
+
 /// Every change a tool makes goes through here.
 void changed(Scene & scene, EditHistory & history);
 

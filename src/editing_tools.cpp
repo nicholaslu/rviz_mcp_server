@@ -66,6 +66,7 @@ using detail::needs;
 using detail::objectSchema;
 using detail::resolveClass;
 using detail::setBelow;
+using detail::dialogOpen;
 using detail::stringArgument;
 using properties::Property;
 
@@ -79,6 +80,17 @@ std::string joined(const std::vector<std::string> & items)
     out += "\n  " + item;
   }
   return out;
+}
+
+std::optional<ToolResult> dialogOpen(Scene & scene)
+{
+  const std::string dialog = scene.openDialog();
+  if (dialog.empty()) {
+    return std::nullopt;
+  }
+  return ToolResult::error(
+    "RViz has " + dialog + " open, and what opened it is waiting for it, so nothing was taken "
+    "away. It has to be answered first.");
 }
 
 std::optional<std::string> stringArgument(const Json & arguments, const char * key)
@@ -355,6 +367,9 @@ ToolResult editToolbar(Scene & scene, EditHistory & history, const Json & argume
     return ToolResult::error("Say in 'tool' which.");
   }
   if (action == "remove") {
+    if (auto refusal = dialogOpen(scene)) {
+      return *refusal;
+    }
     ToolResult failure;
     const auto index = toolIndex(scene, arguments["tool"], &failure);
     if (!index) {
@@ -535,6 +550,9 @@ ToolResult editPanels(Scene & scene, EditHistory & history, const Json & argumen
       "sees what you do in it.");
   }
   if (action == "remove" && !classes.empty()) {
+    if (auto refusal = dialogOpen(scene)) {
+      return *refusal;
+    }
     if (crashesWhenRemoved(panel->class_id)) {
       return ToolResult::error(
         "Removing this Nav2 panel makes RViz crash (a fault in the panel, from Panels > Delete "
@@ -1157,6 +1175,9 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
       if (const auto problem = configPathArgument(arguments, &path)) {
         return *problem;
       }
+      if (auto refusal = dialogOpen(*s)) {
+        return *refusal;
+      }
       std::string error;
       if (!s->loadConfig(path, &error)) {
         return ToolResult::error("Could not load " + path + ": " + error);
@@ -1177,6 +1198,9 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
       std::string path;
       if (const auto problem = configPathArgument(arguments, &path)) {
         return problem;
+      }
+      if (auto refusal = dialogOpen(*s)) {
+        return refusal;
       }
       std::string text;
       if (const auto problem = readFile(path, &text)) {

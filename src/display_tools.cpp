@@ -43,6 +43,7 @@ using detail::resolveClass;
 using detail::toolIndex;
 using detail::setBelow;
 using detail::setSeveral;
+using detail::dialogOpen;
 using detail::stringArgument;
 using rviz_common::Display;
 using rviz_common::DisplayGroup;
@@ -692,6 +693,9 @@ void registerDisplayTools(
       }
       if (!qobject_cast<DisplayGroup *>(found.display->getParent())) {
         return ToolResult::error("'" + found.path + "' cannot be removed.");
+      }
+      if (auto refusal = dialogOpen(*s)) {
+        return *refusal;
       }
       discard(found.display);
       changed(*s, *history);

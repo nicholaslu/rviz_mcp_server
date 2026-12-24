@@ -31,6 +31,10 @@
 namespace rviz_mcp_server
 {
 
+/// The dialog that is open, unless it is one of this server's questions, as
+/// the person sees it called; empty if none is.
+std::string openDialogName();
+
 /// The Controls of the docks in a main window.
 class WindowControls : public Controls
 {

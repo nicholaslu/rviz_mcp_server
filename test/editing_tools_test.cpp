@@ -186,6 +186,8 @@ public:
   }
 
   rviz_common::DisplayGroup * root() override {return &group;}
+  std::string dialog;
+  std::string openDialog() override {return dialog;}
   std::vector<DisplayClass> displayClasses() override
   {
     std::vector<DisplayClass> classes{
@@ -1687,6 +1689,27 @@ TEST_F(EditingToolsTest, WhatNeededNoQuestionIsNotCalledSkipped)
   const Json loaded = ask("load_config", file("a.rviz", "Visualization Manager:\n"));
   EXPECT_FALSE(loaded["isError"]);
   EXPECT_FALSE(loaded["structuredContent"].contains("confirmation"));
+}
+
+TEST_F(EditingToolsTest, NothingIsTakenAwayWhileADialogIsOpen)
+{
+  scene.dialog = "the dialog 'Name it'";
+  const std::vector<std::pair<std::string, Json>> calls{
+    {"remove_display", Json{{"display", "Cloud"}}},
+    {"edit_toolbar", Json{{"action", "remove"}, {"tool", "SetGoal"}}},
+    {"load_config", Json{{"path", file("a.rviz", "Visualization Manager:\n")}}}};
+  for (const auto & each : calls) {
+    const auto refused = call(each.first, each.second);
+    EXPECT_TRUE(refused.is_error) << each.first;
+    EXPECT_NE(std::string::npos, refused.content[0]["text"].get<std::string>().find("Name it"));
+  }
+  EXPECT_TRUE(ask("load_config", file("a.rviz", "Visualization Manager:\n"))["isError"]);
+  EXPECT_EQ(0, asked);
+  EXPECT_TRUE(scene.loaded.empty());
+  scene.dialog.clear();
+  for (const auto & each : calls) {
+    EXPECT_FALSE(call(each.first, each.second).is_error) << each.first;
+  }
 }
 
 TEST_F(EditingToolsTest, SkippingStillRefusesAFileThatCannotBeRead)
