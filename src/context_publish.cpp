@@ -115,14 +115,6 @@ public:
         " tool is not a valid topic name.";
       return std::nullopt;
     }
-    if (kind == PublishKind::pose_estimate) {
-      auto value = [properties](const char * name) {
-          return QString::number(properties->subProp(name)->getValue().toDouble(), 'g', 3)
-                 .toStdString();
-        };
-      target.covariance = "x " + value("Covariance x") + ", y " + value("Covariance y") +
-        ", yaw " + value("Covariance yaw");
-    }
     rviz_common::Config saved;
     properties->save(saved);
     rviz_common::YamlConfigWriter writer;

@@ -114,9 +114,9 @@ tool for other topics, services, actions, parameters or velocity commands.
 No answer in two minutes, "Don't Allow", or a host with no way to ask sends
 nothing.
 
-The question says which of the three it is, the topic, how many subscribers it
-has (and says so when there are none), the frame, the position, the heading in
-degrees and, for a pose estimate, the covariance. While it is open a magenta
+The question names what would be sent in its title, then the topic, the position
+with its frame and, for a pose, the heading in degrees; it says so when nothing is
+listening on the topic. While it is open a magenta
 arrow or ball in the 3D view marks the place. The mark is only drawn: it is not
 published, not saved and not listed with the displays. The question does not
 cover the view and can be left open while the view is turned: a small window on

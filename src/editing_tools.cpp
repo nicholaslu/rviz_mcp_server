@@ -52,6 +52,7 @@
 #include "rviz_common/properties/string_property.hpp"
 #include "rviz_common/properties/vector_property.hpp"
 #include "rviz_mcp_server/rviz_tools.hpp"
+#include "one_line.hpp"
 
 namespace rviz_mcp_server
 {
@@ -841,11 +842,10 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
         };
         return std::nullopt;
       }
-      question.title = "Save the RViz configuration?";
-      question.message = "An AI agent asks to save the current configuration to\n" + path +
-      "\nThis replaces the file that is there.";
+      question.title = "Let the AI replace this file?";
+      question.message = onOneLine(path);
       question.otherwise = "A file that does not exist yet can be saved without asking.";
-      question.consequence = "Replaced " + path + ", which was there before.";
+      question.consequence = "Replaced " + onOneLine(path) + ", which was there before.";
       question.unasked_outcome = "replaced without asking";
       return std::nullopt;
     });
@@ -872,7 +872,11 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
       for (const auto & entry : collectDisplays(s->root())) {
         displays.push_back(entry.path);
       }
-      return ToolResult::json(Json{{"loaded", path}, {"displays", std::move(displays)}});
+      Json loaded{{"loaded", path}, {"displays", std::move(displays)}};
+      if (const std::string note = s->loadNote(); !note.empty()) {
+        loaded["note"] = note;
+      }
+      return ToolResult::json(loaded);
     },
     [s, history](
       const Json & arguments, Confirmation & question) -> std::optional<ToolResult> {
@@ -896,10 +900,8 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
         };
         return std::nullopt;
       }
-      question.title = "Load another RViz configuration?";
-      question.message =
-      "An AI agent asks to replace the displays, tools and views with those of\n" + path +
-      "\nRViz has changes that are not saved, and loading loses them. " + s->loadNote();
+      question.title = "Let the AI open this file? Your unsaved changes will be lost.";
+      question.message = onOneLine(path);
       question.consequence = "Changes in RViz that were not saved were discarded.";
       question.unasked_outcome = "changes discarded without asking";
       question.otherwise =

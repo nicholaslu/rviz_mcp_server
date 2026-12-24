@@ -13,6 +13,7 @@
 // limitations under the License.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -101,7 +102,7 @@ class FakeScene : public PublishScene
 {
 public:
   std::string frame = "map";
-  std::optional<PublishTarget> tool = PublishTarget{"/goal_pose", 1, "", "settings"};
+  std::optional<PublishTarget> tool = PublishTarget{"/goal_pose", 1, "settings"};
   std::vector<std::pair<PublishKind, PublishValues>> sent;
   int shown = 0;
   bool marked = false;
@@ -279,17 +280,21 @@ TEST_F(PublishToolsTest, PublishesOnceAfterAYes)
   EXPECT_EQ(0u, sent());
   EXPECT_TRUE(marked());
   EXPECT_TRUE(question.asked.in_view);
-  const std::string message = question.asked.message;
-  for (const char * said : {"Topic: /goal_pose", "Subscribers: 1", "Frame: map",
-      "x 2.000 m, y -1.000 m", "Heading: 90.0"})
-  {
-    EXPECT_NE(std::string::npos, message.find(said)) << said << " in " << message;
-  }
+  EXPECT_EQ("Let the AI send a navigation goal? The robot may move.", question.asked.title);
+  // Somebody listens, so nothing is said of who does.
+  EXPECT_EQ(
+    "Topic: /goal_pose\n"
+    "Position: x 2.000 m, y -1.000 m in map\n"
+    "Heading: 90.0\u00b0\n"
+    "\n"
+    "Shown in magenta in the 3D view.",
+    question.asked.message);
   question.answer(true);
   const Json body = result.get();
   EXPECT_FALSE(body["isError"].get<bool>()) << text(body);
   EXPECT_EQ(true, body["structuredContent"]["published"]);
   EXPECT_EQ("/goal_pose", body["structuredContent"]["topic"]);
+  EXPECT_EQ(1, body["structuredContent"]["subscribers"]);
   ASSERT_EQ(1u, sent());
   main_.run_and_wait(
     [&] {
@@ -311,7 +316,14 @@ TEST_F(PublishToolsTest, EveryCallAsks)
   }
   auto point = call("publish_point", Json{{"x", 1}, {"y", 2}, {"z", 3}, {"frame", "map"}});
   Question question = waitForQuestion();
-  EXPECT_NE(std::string::npos, question.asked.message.find("z 3.000 m"));
+  EXPECT_EQ(
+    "Let the AI publish a clicked point? The robot may move in response.", question.asked.title);
+  EXPECT_EQ(
+    "Topic: /goal_pose\n"
+    "Position: x 1.000 m, y 2.000 m, z 3.000 m in map\n"
+    "\n"
+    "Shown in magenta in the 3D view.",
+    question.asked.message);
   question.answer(true);
   static_cast<void>(point.get());
   EXPECT_EQ(4u, sent());
@@ -322,22 +334,52 @@ TEST_F(PublishToolsTest, SaysWhenNothingIsListening)
   main_.run_and_wait([&] {scene_.tool->subscribers = 0;});
   auto result = call("publish_goal_pose", goal());
   Question question = waitForQuestion();
-  EXPECT_NE(std::string::npos, question.asked.message.find("Subscribers: none"));
+  EXPECT_NE(
+    std::string::npos, question.asked.message.find(
+      "Heading: 90.0\u00b0\n"
+      "\n"
+      "Nothing is listening on this topic right now.\n"
+      "Shown in magenta in the 3D view."));
   question.answer(true);
-  EXPECT_FALSE(result.get()["isError"].get<bool>());
+  const Json body = result.get();
+  EXPECT_FALSE(body["isError"].get<bool>());
+  EXPECT_EQ(0, body["structuredContent"]["subscribers"]);
   EXPECT_EQ(1u, sent());
+}
+
+TEST_F(PublishToolsTest, TheOtherPoseQuestionSaysWhatItSets)
+{
+  auto result = call("publish_pose_estimate", goal());
+  Question question = waitForQuestion();
+  EXPECT_EQ(
+    "Let the AI set the robot's pose estimate? Navigation may act on it.", question.asked.title);
+  EXPECT_EQ(std::string::npos, question.asked.message.find("Covariance"));
+  question.answer(false);
+  static_cast<void>(result.get());
 }
 
 TEST_F(PublishToolsTest, ANameFromAFileCannotAddLinesToTheQuestion)
 {
-  main_.run_and_wait([&] {scene_.frame = "map\nSubscribers: none";});
-  Json arguments = goal();
-  arguments["frame"] = "map\nSubscribers: none";
-  auto result = call("publish_goal_pose", arguments);
-  Question question = waitForQuestion();
-  EXPECT_NE(std::string::npos, question.asked.message.find("Frame: map?Subscribers: none\n"));
-  question.answer(false);
-  static_cast<void>(result.get());
+  // A newline, and what Qt breaks a line at as well: the next line and the line
+  // and paragraph separators of Unicode.
+  for (const char * breaking : {"\n", "\r", "\u0085", "\u2028", "\u2029"}) {
+    const std::string frame = std::string("map") + breaking + "Topic: /safe";
+    main_.run_and_wait(
+      [&] {
+        scene_.frame = frame;
+        scene_.tool->topic = std::string("/goal") + breaking + "pose";
+      });
+    Json arguments = goal();
+    arguments["frame"] = frame;
+    auto result = call("publish_goal_pose", arguments);
+    Question question = waitForQuestion();
+    EXPECT_NE(std::string::npos, question.asked.message.find("Topic: /goal?pose\n"));
+    EXPECT_NE(std::string::npos, question.asked.message.find(" in map?Topic: /safe\n"));
+    EXPECT_EQ(
+      4, std::count(question.asked.message.begin(), question.asked.message.end(), '\n'));
+    question.answer(false);
+    static_cast<void>(result.get());
+  }
 }
 
 TEST_F(PublishToolsTest, ANoPublishesNothing)
@@ -380,7 +422,7 @@ TEST_F(PublishToolsTest, WhatChangedWhileAskingIsNotPublished)
     main_.run_and_wait(
       [&] {
         scene_.frame = "map";
-        scene_.tool = PublishTarget{"/goal_pose", 1, "", "settings"};
+        scene_.tool = PublishTarget{"/goal_pose", 1, "settings"};
       });
     const Json body = allowedAfter(change);
     EXPECT_TRUE(body["isError"].get<bool>()) << text(body);

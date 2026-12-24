@@ -60,7 +60,7 @@ struct ConfigFiles
   /// Whether RViz holds changes that are in no file. Without it that cannot be
   /// known, and the answer is taken to be yes.
   std::function<bool()> unsaved;
-  /// What the person is told loading will mean for the file they have open.
+  /// What loading means beyond the displays, told to the agent with the result.
   std::string load_note;
 };
 

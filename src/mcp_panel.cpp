@@ -533,8 +533,8 @@ McpHost::Application McpPanel::application()
         return openKeepingPanel(*frame, *manager, *this, getClassId(), path, error);
       };
     application.files.load_note =
-      "The panels, window and layout become the file's, as with File > Open, and its name the "
-      "window's; this MCP Server panel stays, and the connection with it.";
+      "Panels and layout are the file's too, and saving now writes to it; the MCP Server panel "
+      "is kept.";
   }
   return application;
 }

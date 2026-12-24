@@ -20,6 +20,7 @@
 #include <string>
 
 #include "rviz_mcp_server/publish.hpp"
+#include "one_line.hpp"
 
 namespace rviz_mcp_server
 {
@@ -43,17 +44,15 @@ const Words & words(PublishKind kind)
 {
   static const Words goal{
     "2D Goal Pose", "publish_goal_pose", "Send a navigation goal",
-    "An AI agent asks to send a navigation goal (2D Goal Pose). The robot may move.",
+    "Let the AI send a navigation goal? The robot may move.",
     "Send a navigation goal, as clicking with RViz's 2D Goal Pose tool does."};
   static const Words estimate{
     "2D Pose Estimate", "publish_pose_estimate", "Set the robot's pose estimate",
-    "An AI agent asks to reset where the robot thinks it is (2D Pose Estimate). "
-    "Navigation may act on it.",
+    "Let the AI set the robot's pose estimate? Navigation may act on it.",
     "Tell localization where the robot is, as RViz's 2D Pose Estimate tool does."};
   static const Words point{
     "Publish Point", "publish_point", "Publish a clicked point",
-    "An AI agent asks to publish a clicked point (Publish Point). "
-    "Whatever listens may move in response.",
+    "Let the AI publish a clicked point? The robot may move in response.",
     "Send a point, as clicking with RViz's Publish Point tool does."};
   switch (kind) {
     case PublishKind::goal_pose: return goal;
@@ -73,17 +72,6 @@ double degrees(double yaw)
 {
   const double turn = std::remainder(yaw, 2.0 * kPi) * 180.0 / kPi;
   return turn <= -180.0 ? turn + 360.0 : turn;
-}
-
-/// Names from a configuration file must not be able to add lines to a question.
-std::string onOneLine(std::string text)
-{
-  for (char & c : text) {
-    if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) {
-      c = '?';
-    }
-  }
-  return text;
 }
 
 bool finite(const Json & arguments, const char * name, double * value)
@@ -162,22 +150,20 @@ std::string question(
   PublishKind kind, const Request & request, const PublishTarget & target)
 {
   const PublishValues & values = request.values;
-  std::string message = "Topic: " + onOneLine(target.topic) + "\nSubscribers: " +
-    (target.subscribers == 0 ?
-    std::string("none. Nothing is listening on this topic now.") :
-    std::to_string(target.subscribers)) +
-    "\nFrame: " + onOneLine(request.frame) +
+  std::string message = "Topic: " + onOneLine(target.topic) +
     "\nPosition: x " + number(values.x) + " m, y " + number(values.y) + " m";
   if (kind == PublishKind::point) {
     message += ", z " + number(values.z) + " m";
-  } else {
-    message += "\nHeading: " + number(degrees(values.yaw), "%.1f") +
-      "\u00b0, counterclockwise from the frame's x axis";
   }
-  if (!target.covariance.empty()) {
-    message += "\nCovariance: " + onOneLine(target.covariance);
+  message += " in " + onOneLine(request.frame);
+  if (kind != PublishKind::point) {
+    message += "\nHeading: " + number(degrees(values.yaw), "%.1f") + "\u00b0";
   }
-  return message + "\n\nThe magenta mark in the 3D view shows it. Allowing sends one message.";
+  message += "\n";
+  if (target.subscribers == 0) {
+    message += "\nNothing is listening on this topic right now.";
+  }
+  return message + "\nShown in magenta in the 3D view.";
 }
 
 /// Say in the result, and in the log, who let the message go.

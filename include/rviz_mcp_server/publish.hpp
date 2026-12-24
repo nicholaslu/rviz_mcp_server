@@ -38,7 +38,6 @@ struct PublishTarget
 {
   std::string topic;  // as resolved, remappings applied
   size_t subscribers = 0;
-  std::string covariance;  // for the person to read; empty if the message has none
   /// Everything about the tool that shapes what is sent. A change means that
   /// what the person was asked about is not what would go out.
   std::string settings;
