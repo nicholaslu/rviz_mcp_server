@@ -207,7 +207,13 @@ void ViewNotice::paintEvent(QPaintEvent * event)
   Q_UNUSED(event);
   QPainter painter(this);
   painter.setCompositionMode(QPainter::CompositionMode_Source);
+#ifdef Q_OS_MACOS
   painter.fillRect(QRect(QPoint(), size()), Qt::transparent);
+#else
+  // Cut to shape, not blended: what the corners' soft edge lies on shows, so it
+  // is the frame's red rather than black.
+  painter.fillRect(QRect(QPoint(), size()), warningColour(content_->palette()));
+#endif
   painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
   content_->render(&painter, QPoint(), QRegion(), QWidget::DrawChildren);
 }
