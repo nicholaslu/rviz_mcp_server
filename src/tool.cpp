@@ -126,6 +126,7 @@ void registerSkipConfirmationsTool(
   };
   tool.read_only = false;
   tool.publishes = true;  // for a client's own warnings: this is what lets a message go
+  tool.any_time = true;   // it can only be right to be asked again
   tool.handler = [policy](const Json & arguments) {
       if (arguments.contains("enabled")) {
         if (!arguments["enabled"].is_boolean()) {

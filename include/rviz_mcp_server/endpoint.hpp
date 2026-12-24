@@ -140,10 +140,13 @@ private:
   Json callTool(
     const Json & params, const std::string & client, bool modern, const Json & id,
     const std::function<bool()> & gone);
-  ToolResult runTool(const Tool & tool, const Json & arguments);
+  ToolResult runTool(
+    const Tool & tool, const Json & arguments, const std::function<bool()> & gone);
   std::optional<ToolResult> confirm(
     Tool & tool, const Json & arguments, const Json & id, const std::function<bool()> & gone);
-  bool runOnHost(std::function<void()> task);
+  /// False if it was not run in time. With `however_long`, only when shutting
+  /// down.
+  bool runOnHost(std::function<void()> task, bool however_long = false);
 
   Options options_;
   ToolRegistry & tools_;
@@ -159,6 +162,9 @@ private:
   Json pending_id_;
   bool pending_cancelled_ = false;
   std::atomic<bool> asking_{false};
+  /// The tool whose steps are being run; shared with tasks that may outlive
+  /// this. Host's thread only.
+  std::shared_ptr<std::string> in_steps_ = std::make_shared<std::string>();
 };
 
 }  // namespace rviz_mcp_server

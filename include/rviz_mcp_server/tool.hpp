@@ -15,6 +15,7 @@
 #ifndef RVIZ_MCP_SERVER__TOOL_HPP_
 #define RVIZ_MCP_SERVER__TOOL_HPP_
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -42,6 +43,20 @@ struct ToolResult
   /// What was done that the person would have been asked about, had the
   /// question not been skipped. For the host's log; empty otherwise.
   std::string unasked;
+  /// An error, but not before some of what was asked for had been done.
+  bool partly = false;
+
+  /// For a tool that needs time between its steps, such as for RViz to draw or
+  /// for a node to answer. When set, this is not the result yet: after `pause`,
+  /// which holds up neither RViz nor its thread, `next` is run where the handler
+  /// was, and what it gives takes this one's place. Until the last, tools that
+  /// change anything are refused.
+  ///
+  /// `stop` is empty, or says why the rest is not wanted any more; then `next`
+  /// has to put right what it left half done and return a result. When the
+  /// server shuts down `next` is not run again, and the host has to do that.
+  std::function<ToolResult(const std::string & stop)> next;
+  std::chrono::milliseconds pause{0};
 
   static ToolResult text(const std::string & text);
 
@@ -112,6 +127,9 @@ struct Tool
   bool read_only = true;
   /// Set for a tool that sends something out of RViz, which a robot may act on.
   bool publishes = false;
+  /// Set for a tool that changes something and yet may run between the steps
+  /// of another call.
+  bool any_time = false;
   ToolHandler handler;
   /// Set for a tool that may run only after the person at RViz agrees. It runs
   /// on the same thread as the handler and fills in the question, or says that

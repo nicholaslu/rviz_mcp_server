@@ -17,7 +17,10 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <deque>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -648,6 +651,194 @@ TEST_F(ConfirmationTest, OnlyOneQuestionIsOpenAtATime)
   caller.join();
   EXPECT_FALSE(result["isError"]);
   EXPECT_EQ(1, ran);
+}
+
+/// A tool that takes three steps, and a thread that runs them as RViz would.
+class SteppedTest : public ConfirmationTest
+{
+protected:
+  void SetUp() override
+  {
+    ConfirmationTest::SetUp();
+    policy = std::make_shared<ConfirmationPolicy>();
+    Tool stepped;
+    stepped.name = "stepped";
+    stepped.read_only = false;
+    stepped.confirmation = [](const Json &, Confirmation & question) -> std::optional<ToolResult> {
+        question.title = "Take the steps?";
+        question.consequence = "Taken unwatched.";
+        question.note = [](ToolResult & done) {done.outcome = "noted";};
+        return std::nullopt;
+      };
+    stepped.handler = [this](const Json &) {return step(1);};
+    tools.add(stepped);
+    registerSkipConfirmationsTool(tools, policy);
+    worker = std::thread(
+      [this] {
+        while (!finished) {
+          std::function<void()> task;
+          {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (!tasks.empty()) {
+              task = std::move(tasks.front());
+              tasks.pop_front();
+            }
+          }
+          if (task) {
+            task();
+          } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+          }
+        }
+      });
+  }
+
+  void TearDown() override
+  {
+    finished = true;
+    worker.join();
+  }
+
+  ToolResult step(int number)
+  {
+    steps = number;
+    if (number == 3) {
+      return ToolResult::json(Json{{"steps", number}});
+    }
+    ToolResult more;
+    more.pause = std::chrono::milliseconds(pause_ms);
+    more.next = [this, number](const std::string & stop) {
+        if (stop.empty()) {
+          return step(number + 1);
+        }
+        stopped = stop;
+        ToolResult left = ToolResult::error("Stopped: " + stop);
+        left.partly = true;
+        return left;
+      };
+    return more;
+  }
+
+  McpEndpoint::Executor executor()
+  {
+    return [this](std::function<void()> task) {
+             std::lock_guard<std::mutex> lock(mutex);
+             tasks.push_back(std::move(task));
+           };
+  }
+
+  Json callNamed(
+    McpEndpoint & endpoint, const std::string & name, const Json & arguments = Json::object(),
+    std::function<bool()> gone = nullptr)
+  {
+    auto request = legacyRequest("tools/call", Json{{"name", name}, {"arguments", arguments}});
+    request.gone = std::move(gone);
+    return body(endpoint.handle(request))["result"];
+  }
+
+  std::shared_ptr<ConfirmationPolicy> policy;
+  std::atomic<int> steps{0};
+  std::atomic<int> pause_ms{5};
+  std::string stopped;
+  std::atomic<bool> finished{false};
+  std::mutex mutex;
+  std::deque<std::function<void()>> tasks;
+  std::thread worker;
+};
+
+TEST_F(SteppedTest, TheResultIsThatOfTheLastStep)
+{
+  auto endpoint = make({}, executor());
+  endpoint.setConfirmer(answering(true));
+  std::string outcome;
+  endpoint.setCallObserver([&](const CallRecord & call) {outcome = call.outcome;});
+  const Json result = callNamed(endpoint, "stepped");
+  EXPECT_FALSE(result["isError"]);
+  EXPECT_EQ(3, result["structuredContent"]["steps"]);
+  EXPECT_EQ("noted", outcome);
+  EXPECT_EQ(1u, asked.size());
+}
+
+TEST_F(SteppedTest, BetweenStepsOnlyWhatReadsMayRun)
+{
+  auto endpoint = make({}, executor());
+  endpoint.setConfirmer(answering(true));
+  pause_ms = 300;
+  Json result;
+  std::thread caller([&] {result = callNamed(endpoint, "stepped");});
+  while (steps == 0) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  const Json refused = callNamed(endpoint, "stepped");
+  EXPECT_TRUE(refused["isError"]);
+  EXPECT_NE(
+    std::string::npos, refused["content"][0]["text"].get<std::string>().find("another call"));
+  EXPECT_TRUE(callNamed(endpoint, "risky")["isError"]);
+  EXPECT_EQ(1u, asked.size());  // not even asked about
+  EXPECT_FALSE(callNamed(endpoint, "echo")["isError"]);
+  EXPECT_FALSE(callNamed(endpoint, "set_skip_confirmations")["isError"]);
+  caller.join();
+  EXPECT_FALSE(result["isError"]);
+  EXPECT_EQ(0, ran);
+  EXPECT_FALSE(callNamed(endpoint, "risky")["isError"]);
+}
+
+TEST_F(SteppedTest, AClientThatLeavesStopsItAndItIsToldToTidyUp)
+{
+  auto endpoint = make({}, executor());
+  endpoint.setConfirmer(answering(true));
+  pause_ms = 20000;
+  const auto started = std::chrono::steady_clock::now();
+  callNamed(endpoint, "stepped", Json::object(), [this] {return steps > 0;});
+  EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(5));
+  EXPECT_EQ(1, steps);
+  EXPECT_NE(std::string::npos, stopped.find("client"));
+  EXPECT_FALSE(callNamed(endpoint, "risky")["isError"]);  // nothing is under way any more
+}
+
+TEST_F(SteppedTest, TurningTheQuestionsBackOnStopsWhatNobodyWasAskedAbout)
+{
+  auto endpoint = make({}, executor());
+  endpoint.setConfirmer(answering(true));
+  endpoint.setConfirmationPolicy(policy);
+  policy->skip = true;
+  pause_ms = 100;
+  std::string unasked;
+  endpoint.setCallObserver(
+    [&](const CallRecord & call) {
+      if (call.tool == "stepped") {
+        unasked = call.unasked;
+      }
+    });
+  Json result;
+  std::thread caller([&] {result = callNamed(endpoint, "stepped");});
+  while (steps == 0) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  callNamed(endpoint, "set_skip_confirmations", Json{{"enabled", false}});
+  caller.join();
+  EXPECT_TRUE(result["isError"]);
+  EXPECT_NE(std::string::npos, stopped.find("turned off"));
+  // Some of it was done with nobody asked, and the log has to say that.
+  EXPECT_EQ("Taken unwatched.", unasked);
+}
+
+TEST_F(SteppedTest, ShutdownDoesNotWaitForTheSteps)
+{
+  auto endpoint = make({}, executor());
+  endpoint.setConfirmer(answering(true));
+  pause_ms = 20000;
+  Json result;
+  std::thread caller([&] {result = callNamed(endpoint, "stepped");});
+  while (steps == 0) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  const auto started = std::chrono::steady_clock::now();
+  endpoint.shutdown();
+  caller.join();
+  EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(2));
+  EXPECT_TRUE(result["isError"]);
+  EXPECT_EQ(1, steps);
 }
 
 TEST_F(EndpointTest, TheObserverSeesWhoCalledWhatWithAShortSummary)

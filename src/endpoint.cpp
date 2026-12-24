@@ -16,11 +16,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -319,7 +322,7 @@ Json McpEndpoint::toolListResult(bool modern) const
   return result;
 }
 
-bool McpEndpoint::runOnHost(std::function<void()> task)
+bool McpEndpoint::runOnHost(std::function<void()> task, bool however_long)
 {
   if (!executor_) {
     task();
@@ -362,7 +365,9 @@ bool McpEndpoint::runOnHost(std::function<void()> task)
       state->phase = Phase::abandoned;
       return false;
     }
-    if (state->phase == Phase::queued && std::chrono::steady_clock::now() >= deadline) {
+    if (state->phase == Phase::queued && !however_long &&
+      std::chrono::steady_clock::now() >= deadline)
+    {
       state->phase = Phase::abandoned;
       return false;
     }
@@ -381,6 +386,18 @@ ToolResult notRun(bool closing)
     "RViz did not run the tool in time. It may be busy, or its window may be closed.");
 }
 
+/// Why a tool may not run now, while the steps of the one named are being run.
+std::optional<ToolResult> busyFor(const Tool & tool, const std::string & in_steps)
+{
+  if (in_steps.empty() || tool.read_only || tool.any_time) {
+    return std::nullopt;
+  }
+  return ToolResult::error(
+    "RViz is still working through the steps of another call to " + in_steps +
+    ", so nothing was done. Try again when that has finished; until then only tools that read "
+    "can be used.");
+}
+
 /// Run `body`, turning anything it throws into a result the model can read.
 ToolResult guarded(const std::function<ToolResult()> & body)
 {
@@ -395,15 +412,47 @@ ToolResult guarded(const std::function<ToolResult()> & body)
 
 }  // namespace
 
-ToolResult McpEndpoint::runTool(const Tool & tool, const Json & arguments)
+ToolResult McpEndpoint::runTool(
+  const Tool & tool, const Json & arguments, const std::function<bool()> & gone)
 {
   auto result = std::make_shared<ToolResult>();
   if (!runOnHost(
-      [result, handler = tool.handler, arguments]() {
-        *result = guarded([&] {return handler(arguments);});
+      [result, tool, arguments, in_steps = in_steps_]() {
+        if (auto busy = busyFor(tool, *in_steps)) {
+          *result = std::move(*busy);
+          return;
+        }
+        *result = guarded([&] {return tool.handler(arguments);});
+        if (result->next) {
+          *in_steps = tool.name;
+        }
       }))
   {
     return notRun(closing_);
+  }
+  while (result->next) {
+    // The client is watched while waiting, not only at the end of it.
+    const auto until = std::chrono::steady_clock::now() + result->pause;
+    bool left = gone && gone();
+    while (!closing_ && !left && std::chrono::steady_clock::now() < until) {
+      const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(
+        until - std::chrono::steady_clock::now());
+      std::this_thread::sleep_for(std::min(rest, std::chrono::milliseconds(20)));
+      left = gone && gone();
+    }
+    const std::string stop = left ? "The client stopped waiting." : "";
+    // What has begun must not be left half done because RViz is slow, so this
+    // waits for as long as it takes.
+    if (!runOnHost(
+        [result, stop, in_steps = in_steps_]() {
+          *result = guarded([&, next = std::move(result->next)] {return next(stop);});
+          if (!result->next) {
+            in_steps->clear();
+          }
+        }, true))
+    {
+      return notRun(closing_);
+    }
   }
   return std::move(*result);
 }
@@ -426,10 +475,27 @@ void markSkipped(ToolResult & done, const Confirmation & question)
     ToolResult marked = ToolResult::json(structured);
     marked.outcome = done.outcome;
     marked.unasked = done.unasked;
+    marked.is_error = done.is_error;
+    marked.partly = done.partly;
     done = std::move(marked);
   } else {
     done.content.push_back(Json{{"type", "text"}, {"text", "Confirmation " + said}});
   }
+}
+
+/// Have `then` look at a call's result, whether that is here or still to come.
+/// `stop` is asked before every step for a reason not to go on.
+ToolResult whenDone(
+  ToolResult result, std::function<void(ToolResult &)> then, std::function<std::string()> stop)
+{
+  if (!result.next) {
+    then(result);
+    return result;
+  }
+  result.next = [next = std::move(result.next), then, stop](const std::string & why) {
+      return whenDone(next(why.empty() ? stop() : why), then, stop);
+    };
+  return result;
 }
 
 }  // namespace
@@ -452,10 +518,14 @@ std::optional<ToolResult> McpEndpoint::confirm(
   };
   auto prepared = std::make_shared<Prepared>();
   if (!runOnHost(
-      [prepared, policy, ask = tool.confirmation, arguments]() {
+      [prepared, policy, tool, arguments, in_steps = in_steps_]() {
+        prepared->refusal = busyFor(tool, *in_steps);
+        if (prepared->refusal) {
+          return;
+        }
         const ToolResult failed = guarded(
           [&] {
-            prepared->refusal = ask(arguments, prepared->question);
+            prepared->refusal = tool.confirmation(arguments, prepared->question);
             return ToolResult();
           });
         if (failed.is_error) {
@@ -496,16 +566,22 @@ std::optional<ToolResult> McpEndpoint::confirm(
           return *refusal;
         }
       }
-      ToolResult done = handler(given);
-      if (done.is_error) {
-        return done;
-      }
-      if (prepared->skipped) {
-        markSkipped(done, question);
-      } else if (question.note) {
-        question.note(done);
-      }
-      return done;
+      return whenDone(
+        handler(given),
+        [prepared](ToolResult & done) {
+          if (done.is_error && !done.partly) {
+            return;
+          }
+          if (prepared->skipped) {
+            markSkipped(done, prepared->question);
+          } else if (prepared->question.note) {
+            prepared->question.note(done);
+          }
+        },
+        [prepared, policy]() {
+          return prepared->skipped && !policy->skip ?
+                 std::string("Skipping confirmations was turned off.") : std::string();
+        });
     };
   if (!prepared->question.needed) {
     return std::nullopt;
@@ -652,7 +728,7 @@ Json McpEndpoint::callTool(
   if (tool->confirmation) {
     refused = confirm(*tool, arguments, id, gone);
   }
-  result = refused ? std::move(*refused) : runTool(*tool, arguments);
+  result = refused ? std::move(*refused) : runTool(*tool, arguments, gone);
 
   CallRecord record;
   record.time = std::chrono::system_clock::now();
