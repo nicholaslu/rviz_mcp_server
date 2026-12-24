@@ -102,8 +102,11 @@ void ViewNotice::place()
     words_->setVisible(left > words_->fontMetrics().horizontalAdvance(QChar(0x2026)));
     layout()->activate();
   }
-  resize(sizeHint());
-  move(qMax(0, (view_->width() - width()) / 2), kFromTop);
+  // Not move(): to Qt this is a top-level widget, and on X11 it would add the
+  // frame of RViz's window to the position.
+  const QSize size = sizeHint();
+  setGeometry(
+    qMax(0, (view_->width() - size.width()) / 2), kFromTop, size.width(), size.height());
 }
 
 bool ViewNotice::eventFilter(QObject * object, QEvent * event)
