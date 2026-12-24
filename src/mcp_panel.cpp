@@ -77,8 +77,10 @@ constexpr int kTimeColumn = 2;
 // the window's lower edge it is put.
 constexpr int kArmDelayMs = 1500;
 constexpr int kArmMargin = 40;
-const char kWarningStyle[] =
-  "background: #c0392b; color: white; font-weight: bold; padding: 4px; border-radius: 4px;";
+// The notice in RViz's status bar. It has no padding above or below: the bar is
+// to stay as high as it was, and the text on the line of the others in it.
+const char kBadgeStyle[] =
+  "background: #c0392b; color: white; font-weight: bold; padding: 0px 6px; border-radius: 4px;";
 
 // The red of the warning beside the switch: darker on a light window, lighter
 // on a dark one, to be read on either. Looked up when painting, so that it
@@ -660,7 +662,7 @@ void McpPanel::showSwitch()
   auto * window = manager ? dynamic_cast<QMainWindow *>(manager->getParentWindow()) : nullptr;
   if (!badge_ && window) {
     badge_ = new QLabel("MCP: AI acts without asking");
-    badge_->setStyleSheet(kWarningStyle);
+    badge_->setStyleSheet(kBadgeStyle);
     window->statusBar()->addPermanentWidget(badge_);
   }
 }
