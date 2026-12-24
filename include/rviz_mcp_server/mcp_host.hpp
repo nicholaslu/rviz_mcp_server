@@ -112,21 +112,18 @@ public:
   /// Where a client connects.
   std::string url() const;
 
-  /// The command that adds this server to Claude Code, token included.
-  std::string claudeCommand() const;
-
   /// The calls so far, newest first; at most the last few hundred.
   std::vector<CallRecord> calls() const;
 
   void setCallListener(CallListener listener);
 
-  /// Whether the publishing tools send without asking. Main thread.
-  bool publishesWithoutAsking() const;
+  /// Whether the questions to the person are skipped. Main thread.
+  bool skipsConfirmations() const;
 
-  /// The person's side of the switch; an agent has set_publish_without_asking.
-  /// Does nothing while the server is not running. Logged as theirs, and heard
-  /// by the call listener like a call. Main thread.
-  void setPublishWithoutAsking(bool on);
+  /// The person's side of the switch; an agent has set_skip_confirmations.
+  /// Does nothing unless the server is running. It is off when the server
+  /// starts and after it stops, and is kept nowhere. Main thread.
+  void setSkipConfirmations(bool on);
 
   /// What the server tells a model about itself.
   static const char * instructions();
@@ -140,8 +137,8 @@ private:
   std::unique_ptr<Scene> scene_;
   std::shared_ptr<PublishScene> publishing_;
   /// Off whenever the server is not running.
-  std::shared_ptr<PublishPolicy> policy_ = std::make_shared<PublishPolicy>();
-  bool suspended_without_asking_ = false;
+  std::shared_ptr<ConfirmationPolicy> policy_ = std::make_shared<ConfirmationPolicy>();
+  bool suspended_skip_ = false;
   void recordSwitch(const std::string & by, bool on);
   /// What the editing tools remember between calls.
   std::shared_ptr<EditHistory> history_;

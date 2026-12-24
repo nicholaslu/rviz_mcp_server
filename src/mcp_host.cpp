@@ -44,8 +44,7 @@ const char * McpHost::instructions()
     "Three tools reach a robot: publish_goal_pose, publish_pose_estimate and publish_point send "
     "one message as RViz's toolbar tools do. Each is put to the person at RViz, and nothing is "
     "sent unless they allow it; use them only when asked to move or localize the robot, and "
-    "with someone there to answer. set_publish_without_asking removes that question, so that a "
-    "robot moves with nobody checking: turn it on only when the user asks for that. Success "
+    "with someone there to answer. Success "
     "means the message was published, not that anything received or accepted it. Nothing else "
     "here publishes anything.\n\n"
     "It does not reach topics, services or parameters otherwise. To find "
@@ -56,6 +55,9 @@ const char * McpHost::instructions()
     "load_config when RViz has changes that are in no file. Nobody may be there to answer. To "
     "work without them, save to a new file before loading, and keep saving to files you made."
     "\n\n"
+    "set_skip_confirmations removes every one of these questions, so that a robot moves, files "
+    "are replaced and unsaved changes are discarded with nobody checking: turn it on only when "
+    "the user asks for that.\n\n"
     "One thing it cannot tell you. A display that is enabled and subscribed, with status ok, "
     "but showing 0 messages, may have no data arriving, or may be receiving data that RViz drops "
     "because the message's frame has no transform to the fixed frame. RViz does not say which, "
@@ -94,7 +96,8 @@ bool McpHost::start(const Options & options, std::string * error)
     scene_ = makeContextScene(context_, application_.files);
     history_ = registerEditingTools(tools_, *scene_);
     publishing_ = makeContextPublishScene(context_);
-    registerPublishTools(tools_, publishing_, policy_);
+    registerPublishTools(tools_, publishing_);
+    registerSkipConfirmationsTool(tools_, policy_);
     tools_registered_ = true;
   }
 
@@ -110,6 +113,7 @@ bool McpHost::start(const Options & options, std::string * error)
 
   endpoint_ = std::make_unique<McpEndpoint>(std::move(endpoint_options), tools_, executor_);
   endpoint_->setConfirmer(application_.confirmer);
+  endpoint_->setConfirmationPolicy(policy_);
   endpoint_->setCallObserver([this](const CallRecord & call) {record(call);});
 
   HttpListener::Options listen;
@@ -144,8 +148,8 @@ void McpHost::stop()
   token_.clear();
   network_address_.clear();
   suspended_ = false;  // a stop is a choice; resume() must not undo it
-  if (policy_->without_asking) {
-    policy_->without_asking = false;
+  if (policy_->skip) {
+    policy_->skip = false;
     recordSwitch("RViz, as the server stopped", false);
   }
   if (publishing_) {
@@ -163,8 +167,8 @@ void McpHost::suspend()
   }
   const Options how = running_;
   const auto made = history_ ? history_->made : std::map<std::string, std::string>();
-  suspended_without_asking_ = policy_->without_asking;
-  policy_->without_asking = false;  // not the person's or an agent's doing: no entry
+  suspended_skip_ = policy_->skip;
+  policy_->skip = false;  // not the person's or an agent's doing: no entry
   stop();
   if (history_) {
     history_->made = made;  // the same server, only paused
@@ -184,7 +188,7 @@ bool McpHost::resume(std::string * error)
   if (!start(suspended_options_, error)) {
     return false;
   }
-  policy_->without_asking = suspended_without_asking_;  // the same server
+  policy_->skip = suspended_skip_;  // the same server
   return true;
 }
 
@@ -217,18 +221,6 @@ std::string McpHost::url() const
   return "http://" + host + ":" + std::to_string(port()) + "/mcp";
 }
 
-std::string McpHost::claudeCommand() const
-{
-  if (!running()) {
-    return "";
-  }
-  std::string command = "claude mcp add --transport http rviz " + url();
-  if (!token_.empty()) {
-    command += " --header \"Authorization: Bearer " + token_ + "\"";
-  }
-  return command;
-}
-
 std::vector<CallRecord> McpHost::calls() const
 {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -241,17 +233,17 @@ void McpHost::setCallListener(CallListener listener)
   listener_callback_ = std::move(listener);
 }
 
-bool McpHost::publishesWithoutAsking() const
+bool McpHost::skipsConfirmations() const
 {
-  return policy_->without_asking;
+  return policy_->skip;
 }
 
-void McpHost::setPublishWithoutAsking(bool on)
+void McpHost::setSkipConfirmations(bool on)
 {
-  if (!running() || policy_->without_asking == on) {
+  if (!running() || policy_->skip == on) {
     return;
   }
-  policy_->without_asking = on;
+  policy_->skip = on;
   recordSwitch("the person at RViz", on);
 }
 
@@ -261,7 +253,7 @@ void McpHost::recordSwitch(const std::string & by, bool on)
   change.time = std::chrono::system_clock::now();
   change.client = by;
   change.method = "tools/call";
-  change.tool = "set_publish_without_asking";
+  change.tool = "set_skip_confirmations";
   change.arguments = on ? "{\"enabled\":true}" : "{\"enabled\":false}";
   change.outcome = on ? "on" : "off";
   record(change);

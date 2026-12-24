@@ -104,4 +104,49 @@ std::optional<Tool> ToolRegistry::find(const std::string & name) const
   return std::nullopt;
 }
 
+void registerSkipConfirmationsTool(
+  ToolRegistry & tools, const std::shared_ptr<ConfirmationPolicy> & policy)
+{
+  Tool tool;
+  tool.name = "set_skip_confirmations";
+  tool.title = "Skip confirmations";
+  tool.description =
+    "Turn off (enabled: true) or restore (enabled: false) every question this server puts to "
+    "the person at RViz. While it is on, publish_goal_pose, publish_pose_estimate and "
+    "publish_point send at once and a robot may move with nobody checking, save_config "
+    "replaces existing files and load_config discards changes that are not saved. None of "
+    "that can be undone. Do not turn it on unless the user has asked you to: it is not a way "
+    "round a person who declined or has not answered. Turn it off again when what needed it "
+    "is done. It is off when the server starts, is not saved, goes off when the server stops, "
+    "and the person sees it at RViz and can turn it off. Leave enabled out to only learn how "
+    "it is.";
+  tool.input_schema = Json{
+    {"type", "object"},
+    {"properties", Json{{"enabled", Json{
+          {"type", "boolean"},
+          {"description", "True to skip the questions, false to ask again."}}}}},
+    {"additionalProperties", false},
+  };
+  tool.read_only = false;
+  tool.publishes = true;  // for a client's own warnings: this is what lets a message go
+  tool.handler = [policy](const Json & arguments) {
+      if (arguments.contains("enabled")) {
+        if (!arguments["enabled"].is_boolean()) {
+          return ToolResult::error("enabled must be true or false.");
+        }
+        policy->skip = arguments["enabled"].get<bool>();
+      }
+      const bool on = policy->skip;
+      ToolResult result = ToolResult::json(
+        Json{{"skips_confirmations", on},
+          {"note", on ?
+            "Nothing asks the person now. A robot may move, files are replaced and unsaved "
+            "changes discarded with nobody checking." :
+            "The person at RViz is asked before anything is published or could be lost."}});
+      result.outcome = on ? "on" : "off";
+      return result;
+    };
+  tools.add(std::move(tool));
+}
+
 }  // namespace rviz_mcp_server

@@ -147,7 +147,8 @@ class PublishToolsTest : public ::testing::Test
 protected:
   PublishToolsTest()
   {
-    registerPublishTools(registry_, shared_, policy_);
+    registerPublishTools(registry_, shared_);
+    registerSkipConfirmationsTool(registry_, policy_);
     start(McpEndpoint::Options{});
   }
 
@@ -160,6 +161,7 @@ protected:
   {
     endpoint_ = std::make_unique<McpEndpoint>(
       options, registry_, [this](std::function<void()> task) {main_.post(std::move(task));});
+    endpoint_->setConfirmationPolicy(policy_);
     endpoint_->setConfirmer(
       [this](const Confirmation & question, std::function<void(bool)> answer) {
         {
@@ -237,7 +239,7 @@ protected:
   /// As the agent does, with the tool.
   Json turn(bool on)
   {
-    return call("set_publish_without_asking", Json{{"enabled", on}}).get();
+    return call("set_skip_confirmations", Json{{"enabled", on}}).get();
   }
 
   bool marked()
@@ -257,7 +259,7 @@ protected:
     return result.get();
   }
 
-  std::shared_ptr<PublishPolicy> policy_ = std::make_shared<PublishPolicy>();
+  std::shared_ptr<ConfirmationPolicy> policy_ = std::make_shared<ConfirmationPolicy>();
   std::shared_ptr<FakeScene> shared_ = std::make_shared<FakeScene>();
   FakeScene & scene_ = *shared_;
   ToolRegistry registry_;
@@ -608,9 +610,9 @@ TEST_F(PublishToolsTest, TheToolsSayThatTheyReachOutside)
 
 TEST_F(PublishToolsTest, ItAsksUntilTheSwitchIsTurned)
 {
-  const Json how = call("set_publish_without_asking", Json::object()).get();
-  EXPECT_EQ(false, how["structuredContent"]["publishes_without_asking"]);
-  const Json refused = call("set_publish_without_asking", Json{{"enabled", "yes"}}).get();
+  const Json how = call("set_skip_confirmations", Json::object()).get();
+  EXPECT_EQ(false, how["structuredContent"]["skips_confirmations"]);
+  const Json refused = call("set_skip_confirmations", Json{{"enabled", "yes"}}).get();
   EXPECT_TRUE(refused["isError"].get<bool>());
   auto result = call("publish_goal_pose", goal());
   waitForQuestion().answer(true);
@@ -621,7 +623,7 @@ TEST_F(PublishToolsTest, ItAsksUntilTheSwitchIsTurned)
 
 TEST_F(PublishToolsTest, TurnedOnItSendsOnceWithoutAsking)
 {
-  EXPECT_EQ(true, turn(true)["structuredContent"]["publishes_without_asking"]);
+  EXPECT_EQ(true, turn(true)["structuredContent"]["skips_confirmations"]);
   EXPECT_EQ("on", outcome());
   const Json body = call("publish_goal_pose", goal()).get();
   EXPECT_FALSE(body["isError"].get<bool>()) << text(body);
@@ -629,11 +631,12 @@ TEST_F(PublishToolsTest, TurnedOnItSendsOnceWithoutAsking)
   EXPECT_FALSE(marked());
   EXPECT_EQ(1u, sent());
   EXPECT_EQ(
-    "skipped: publishing without asking was on", body["structuredContent"]["confirmation"]);
+    "skipped: skipping confirmations was on. Sent to /goal_pose with nobody checking.",
+    body["structuredContent"]["confirmation"]);
   EXPECT_NE(std::string::npos, text(body).find("skipped"));
   EXPECT_EQ("published without asking", outcome());
 
-  EXPECT_EQ(false, turn(false)["structuredContent"]["publishes_without_asking"]);
+  EXPECT_EQ(false, turn(false)["structuredContent"]["skips_confirmations"]);
   auto again = call("publish_goal_pose", goal());
   waitForQuestion().answer(false);
   EXPECT_TRUE(again.get()["isError"].get<bool>());
@@ -655,7 +658,7 @@ TEST_F(PublishToolsTest, TurningItOnDoesNotAnswerAnOpenQuestion)
 {
   auto result = call("publish_goal_pose", goal(), nullptr, 1);
   Question question = waitForQuestion();
-  EXPECT_FALSE(call("set_publish_without_asking", Json{{"enabled", true}}, nullptr, 2)
+  EXPECT_FALSE(call("set_skip_confirmations", Json{{"enabled", true}}, nullptr, 2)
     .get()["isError"].get<bool>());
   EXPECT_EQ(std::future_status::timeout, result.wait_for(200ms));
   EXPECT_EQ(0u, sent());
@@ -669,7 +672,7 @@ TEST_F(PublishToolsTest, TurnedOffBeforeItIsSentNothingIsSent)
 {
   turn(true);
   // Between the look that found it on and the sending of the message.
-  scene_.on_target = [this] {main_.post([this] {policy_->without_asking = false;});};
+  scene_.on_target = [this] {main_.post([this] {policy_->skip = false;});};
   const Json body = call("publish_goal_pose", goal()).get();
   EXPECT_TRUE(body["isError"].get<bool>()) << text(body);
   EXPECT_EQ(0u, sent());

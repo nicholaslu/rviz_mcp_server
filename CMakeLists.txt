@@ -223,7 +223,7 @@ if(BUILD_TESTING)
     if(TARGET rviz_tools_test)
       target_link_libraries(rviz_tools_test rviz_mcp_tools)
       target_compile_definitions(rviz_tools_test PRIVATE
-        "RVIZ_MCP_ICON_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/icons/classes/McpPanel.svg\"")
+        "RVIZ_MCP_ICON_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/icons/classes/MCP Server.svg\"")
     endif()
   endif()
 

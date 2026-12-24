@@ -16,6 +16,7 @@
 #define RVIZ_MCP_SERVER__TOOL_HPP_
 
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -38,6 +39,9 @@ struct ToolResult
   /// What became of the call, for the host's log, where "ok" or "error" says
   /// too little: "published", "declined", "no answer". Not sent to the client.
   std::string outcome;
+  /// What was done that the person would have been asked about, had the
+  /// question not been skipped. For the host's log; empty otherwise.
+  std::string unasked;
 
   static ToolResult text(const std::string & text);
 
@@ -76,6 +80,25 @@ struct Confirmation
   std::function<void(ToolResult &)> note;
   /// What the agent can do instead when nobody answers.
   std::string otherwise;
+
+  // For when the question is skipped, see ConfirmationPolicy.
+
+  /// What was then done with nobody asked, such as "Replaced /x, which was
+  /// there before." Goes into the result and the call log.
+  std::string consequence;
+  /// The same in a few words, such as "replaced without asking".
+  std::string unasked_outcome;
+  /// Used in place of `still`, for a check that rests on what the person was
+  /// told.
+  std::function<std::optional<ToolResult>()> still_unasked;
+};
+
+/// Whether the questions the tools would put to the person at RViz are skipped:
+/// off until the person or an agent turns it on, and kept nowhere. It skips the
+/// asking and nothing else. Main thread only.
+struct ConfirmationPolicy
+{
+  bool skip = false;
 };
 
 struct Tool
@@ -115,6 +138,10 @@ private:
   mutable std::mutex mutex_;
   std::vector<Tool> tools_;
 };
+
+/// Register set_skip_confirmations, with which an agent changes `policy`.
+void registerSkipConfirmationsTool(
+  ToolRegistry & tools, const std::shared_ptr<ConfirmationPolicy> & policy);
 
 }  // namespace rviz_mcp_server
 

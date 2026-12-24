@@ -25,11 +25,13 @@
 #include "rviz_mcp_server/mcp_host.hpp"
 
 class QCheckBox;
+class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSpinBox;
-class QTableWidget;
+class QTreeWidget;
+class QWidget;
 
 namespace rviz_mcp_server
 {
@@ -58,6 +60,8 @@ public:
 private Q_SLOTS:
   void toggleServer(bool on);
   void updateEnabledControls();
+  /// Who can connect, as the network choice says.
+  void showStatus();
 
 private:
   bool start();
@@ -66,7 +70,9 @@ private:
   McpHost::Application application();
   void showCall(const CallRecord & record);
   void showUrl();
-  void setStatus(const QString & text, bool is_error = false);
+  /// Why the server could not start; an empty text takes it away.
+  void setError(const QString & text);
+  void showNoCalls();
   /// Make the switch, the warning and the status bar say what the host does.
   void showSwitch();
 
@@ -75,16 +81,20 @@ private:
   QPushButton * toggle_ = nullptr;
   QSpinBox * port_ = nullptr;
   QCheckBox * network_ = nullptr;
+  QGroupBox * connection_ = nullptr;
   QLineEdit * url_ = nullptr;
+  QLabel * token_label_ = nullptr;
+  QWidget * token_row_ = nullptr;
   QLineEdit * token_text_ = nullptr;
-  QLineEdit * command_ = nullptr;
+  QLabel * error_ = nullptr;
   QLabel * status_ = nullptr;
-  QCheckBox * unasked_ = nullptr;
+  QCheckBox * skip_ = nullptr;
   QLabel * warning_ = nullptr;
   /// In RViz's status bar while the switch is on, where a closed panel does
   /// not hide it.
   QPointer<QLabel> badge_;
-  QTableWidget * calls_ = nullptr;
+  QLabel * no_calls_ = nullptr;
+  QTreeWidget * calls_ = nullptr;
   bool autostart_ = false;
 };
 

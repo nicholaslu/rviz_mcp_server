@@ -1,6 +1,6 @@
 <library path="rviz_mcp_panel">
   <class
-    name="rviz_mcp_server/McpPanel"
+    name="rviz_mcp_server/MCP Server"
     type="rviz_mcp_server::McpPanel"
     base_class_type="rviz_common::Panel"
   >
