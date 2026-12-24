@@ -67,6 +67,13 @@ struct ConfigFiles
   std::string load_note;
 };
 
+/// One of RViz's panels.
+struct PanelInfo
+{
+  std::string name;
+  bool visible = false;
+};
+
 /// The parts of RViz the editing tools change. An interface so that the tools
 /// are tested without a renderer; every call is made on RViz's thread.
 class Scene

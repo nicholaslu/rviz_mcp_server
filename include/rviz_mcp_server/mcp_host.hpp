@@ -72,6 +72,13 @@ public:
     /// those two tools refuse.
     McpEndpoint::Confirmer confirmer;
     ConfigFiles files;
+    /// For an application whose panels are not the docks of RViz's own window,
+    /// as RViz Mercury's are not: the panels it has, and showing or closing the
+    /// one of a name, false if it could not. Both are called on the main
+    /// thread. Left empty, the panel tools work on the docks, or say they are
+    /// not supported where there is no such window.
+    std::function<std::vector<PanelInfo>()> panels;
+    std::function<bool(const std::string & name, bool visible)> set_panel_visible;
   };
 
   /// `context` must outlive the host.
