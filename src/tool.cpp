@@ -113,10 +113,10 @@ void registerSkipConfirmationsTool(
   tool.title = "Skip confirmations";
   tool.description =
     "Skip (enabled: true) or restore (false) the questions put to the person at RViz; without "
-    "enabled, only report. While skipped, robot messages are sent, files replaced and unsaved "
-    "changes discarded with nobody checking, and none of that can be undone. Turn it on only "
-    "when the user asks, never to get around a refusal or an unanswered question, and turn it "
-    "off when done.";
+    "enabled, only report. While skipped, robots are moved, buttons that may run programs are "
+    "pressed, files replaced and unsaved changes discarded with nobody checking, and none of "
+    "that can be undone. Turn it on only when the user asks, never to get around a refusal or an "
+    "unanswered question, and turn it off when done.";
   tool.input_schema = Json{
     {"type", "object"},
     {"properties", Json{{"enabled", Json{
@@ -138,9 +138,10 @@ void registerSkipConfirmationsTool(
       ToolResult result = ToolResult::json(
         Json{{"skips_confirmations", on},
           {"note", on ?
-            "Nothing asks the person now. A robot may move, files are replaced and unsaved "
-            "changes discarded with nobody checking." :
-            "The person at RViz is asked before anything is published or could be lost."}});
+            "Nothing asks the person now. A robot may move, programs may be run, files are "
+            "replaced and unsaved changes discarded with nobody checking." :
+            "The person at RViz is asked before anything is published or worked for them, or "
+            "could be lost."}});
       result.outcome = on ? "on" : "off";
       return result;
     };

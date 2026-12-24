@@ -24,7 +24,17 @@ Forthcoming
 * New tool ``set_paused``, and ``get_global_options`` says whether RViz is
   paused.
 * The question about a goal, a pose estimate or a point can be answered while a
-  dialog is open in RViz; before, it could not be clicked.
+  dialog is open in RViz; before, it could not be clicked. It stays on the screen
+  when RViz's window is taller than that.
+* New tools ``read_controls``, for the panels other packages add and for dialogs,
+  ``list_interactive_markers``, and ``operate``, which works both: it presses
+  buttons, sets values, drags markers and chooses from their menus, after one
+  question that lists the steps.
+* ``publish_goal_pose`` can send through another goal tool, such as Navigation
+  2's, whose panel can then cancel it.
+* Displays, tools and panels are not removed, nor a configuration loaded, while a
+  dialog is open: what opened it was destroyed, and RViz crashed.
+* ``list_panels`` leaves out windows that MoveIt's displays open for themselves.
 
 0.1.0 (2026-12-24)
 ------------------

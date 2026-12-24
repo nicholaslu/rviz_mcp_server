@@ -394,7 +394,9 @@ McpPanel::McpPanel(QWidget * parent)
   server_layout->addWidget(network_);
 
   skip_ = new QCheckBox("Skip confirmations");
-  skip_->setToolTip("Let the AI act without asking you first. Turns off when the server stops.");
+  skip_->setToolTip(
+    "Let the AI act without asking you first, which may also run programs. Turns off when the "
+    "server stops.");
   server_layout->addWidget(skip_);
   warning_ = new QWidget();
   auto * warning_layout = new QHBoxLayout(warning_);
@@ -404,7 +406,8 @@ McpPanel::McpPanel(QWidget * parent)
   // In the words of RViz Mercury's panel.
   warning_layout->addWidget(
     new WarningText(
-      "The AI can move the robot, overwrite files and discard unsaved changes without asking."),
+      "The AI can move the robot, run programs, overwrite files and discard unsaved changes "
+      "without asking."),
     1);
   server_layout->addWidget(warning_);
 

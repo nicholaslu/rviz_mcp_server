@@ -122,8 +122,8 @@ and run Claude Code on the computer that runs RViz.
 
 ## What it can do
 
-Only the three `publish_` tools send anything, one message each to a robot; the
-others read RViz or change what it shows.
+Only the three `publish_` tools and `operate` do anything outside RViz: they can
+move a robot. The others read RViz or change what it shows.
 
 | Tool | What it gives |
 |---|---|
@@ -148,18 +148,23 @@ others read RViz or change what it shows.
 | `list_panels`, `edit_panels` | The panels and whether each is shown; adds a panel, or shows, hides or removes one. The panel the server runs in is not closed, and Nav2's Selector and Docking panels are not removed, since destroying them crashes RViz |
 | `read_config` | The configuration as it is, or a `.rviz` file's contents |
 | `save_config`, `load_config` | Write or load a `.rviz` file. The person at RViz is asked **when something could be lost** |
-| `publish_goal_pose` | As 2D Goal Pose: `x`, `y`, `yaw` (radians) in `frame`. Asks |
+| `read_controls` | The buttons, fields and texts of a panel another package adds, such as Nav2's, of a window a display opens, such as MoveIt's *MotionPlanning*, or of a dialog that is open. Without a `window`, lists them. Passwords are not read |
+| `list_interactive_markers` | The markers that can be dragged, clicked or have a menu, such as the one on a robot arm's end effector: the pose, how the controls move it and the menu |
+| `operate` | Up to ten steps in one call: press or set a control, drag or click an interactive marker, choose from its menu. Stops at the first step that does not come out as asked, and says what then changed. Asks |
+| `publish_goal_pose` | As 2D Goal Pose: `x`, `y`, `yaw` (radians) in `frame`. `tool` sends it through another tool instead: through Nav2's own, its panel can follow and cancel the navigation. Asks |
 | `publish_pose_estimate` | As 2D Pose Estimate, the same arguments; it moves where the robot thinks it is. Asks |
 | `publish_point` | As Publish Point: `x`, `y`, `z` in `frame`. Asks |
 | `set_skip_confirmations` | Turns every question off (`enabled: true`) or on again; without `enabled` it says how it is |
 
 ## Confirmations and safety
 
-You are asked at RViz before anything is sent to a robot or could be lost:
+You are asked at RViz before anything is sent to a robot, before a panel or a
+marker is worked for you, and before something could be lost:
 
 | Call | Asked? |
 | --- | --- |
 | `publish_goal_pose`, `publish_pose_estimate`, `publish_point` | Every time |
+| `operate` | Every time, once for all its steps, which are listed |
 | `load_config`, no changes that are not saved | No |
 | `load_config`, changes that are not saved, or no telling | Yes |
 | `save_config` to a file that does not exist | No |
@@ -173,6 +178,12 @@ place. An agent may save your unsaved work into a new file and then load another
 over it without asking: nothing is lost, but it is in the new file, not the one
 that was open.
 
+**RViz cannot tell what a button or a menu item does**, and nor can this server:
+the question says what will be pressed, not what comes of it. That can be more
+than moving a robot. RViz itself runs a program when an interactive marker's menu
+item is made to, whatever node published the marker. The question says so where
+there is a button or a menu item among the steps.
+
 `set_current_tool` can make 2D Goal Pose, 2D Pose Estimate or Publish Point
 current. That sends nothing, but your next click in the view then does, and can
 move a robot.
@@ -180,9 +191,10 @@ move a robot.
 ### Skipping the questions
 
 *Skip confirmations* removes every question, so that an agent can work with
-nobody there: robot messages are sent with nobody checking, `save_config`
-replaces files and `load_config` discards changes that are not saved. **None of
-that can be undone.**
+nobody there: robot messages are sent and panels and markers worked with nobody
+checking, **which may also run programs on this computer**, `save_config` replaces
+files and `load_config` discards changes that are not saved. **None of that can be
+undone.**
 
 You turn it on and off in the panel, and **an agent can too**, with
 `set_skip_confirmations`; turning it on is not itself asked about. It is off when

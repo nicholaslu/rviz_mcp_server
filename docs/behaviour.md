@@ -6,7 +6,8 @@
 - **Connect** appears while the server runs, with the address and, if there is
   one, the token, each with a button that copies it.
 - **Calls** lists every call, newest first, with the tool, what became of it
-  (`published`, `published without asking`, `replaced without asking`,
+  (`published`, `published without asking`, `done`, `stopped part way`,
+  `done without asking`, `replaced without asking`,
   `changes discarded without asking`, `declined`, `no answer`,
   `cancelled`, `changed`, `server stopped`, `on`/`off` for the switch, or
   `ok`/`error`) and the time. Open a row for who made it, a short summary of the
@@ -46,8 +47,9 @@ is written or loaded.
 
 ## Sending something to a robot
 
-The publishing tools are the only ones that reach beyond RViz. There is no
-tool for other topics, services, actions, parameters or velocity commands.
+The publishing tools and `operate`, [below](#working-panels-and-markers), are the
+only ones that reach beyond RViz. There is no tool for other topics, services,
+actions, parameters or velocity commands.
 
 **Every call asks the person at RViz, unless confirmations are skipped.**
 No answer in two minutes, "Don't Allow", or a host with no way to ask sends
@@ -68,6 +70,11 @@ name a topic. `load_config` can bring in a configuration with other topics,
 which is why the topic is in the question. With no tool of that kind in the
 toolbar, or more than one, the call is refused and nobody is asked.
 
+A goal can go through another tool, named in `tool`: any that takes a goal as 2D
+Goal Pose does. Navigation 2's hands it to its panel, which then shows how far
+the robot is and can cancel it. Such a tool may have no topic that RViz knows of;
+the question then names the tool and says that where it sends is not known.
+
 `frame` must be given and must be the Fixed Frame, as a click in the view is.
 Numbers that are not finite are refused. Nothing is sent, and the agent is told
 to ask again, if before the answer the Fixed Frame, the tool, its topic or its
@@ -77,6 +84,45 @@ connection or cancels the request) or the server is stopped.
 
 One yes sends one message, once. Success means that it was published, not that
 anything received or accepted it, or that a robot will get there.
+
+## Working panels and markers
+
+`read_controls` and `operate` are for windows RViz itself knows nothing about:
+panels other packages add, windows displays open for themselves, and the dialog
+that is open. RViz's own panels are not among them, as other tools cover them,
+nor are this server's panel and questions.
+
+A control goes by an id, which is never given to another, and by its name, and
+both have to match. Where a control has no name of its own it gets the text
+beside it, and says so (`name_is_guess`). Passwords are neither read nor typed.
+Only what is on the screen can be read or worked; `tab` opens another tab first.
+
+`operate` asks once, with every step listed: the window, the control, the value
+it has and the one it is to get; or the marker, where it is and where it is to
+go. What it would touch is outlined in magenta, and axes in the 3D view show
+where a marker would go. Then each step is checked again just before it is taken,
+and the rest is given up when
+
+- a control is gone, greyed out for more than three seconds, has another name, or
+  has another value than the question said;
+- a control does not hold what it was given, such as a number it limits;
+- a marker is gone, or does not stay where it was put, as when an arm cannot
+  reach there;
+- a dialog opens. It can be read and answered with the next call, unless it is
+  RViz's own, which only the person can answer. A dialog for choosing a file can
+  only be cancelled.
+
+The result says how far it got and what changed in the panels in the second
+after. It does not say that a robot did anything.
+
+A marker is dragged only where its controls would let a person drag it. The drag
+takes about a second and a half, in parts, because some nodes keep only the last
+message of a burst. However the call ends, the marker is let go of. While the
+steps are taken, every other tool that changes something is refused.
+
+Known limits: buttons that open a menu are not pressed. A menu item of a marker
+is chosen without having been opened from one of its controls, so the message
+names none; the usual menu handlers go by the item alone.
 
 ## Skipping the questions
 
