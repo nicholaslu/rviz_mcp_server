@@ -80,7 +80,8 @@ bool McpHost::start(const Options & options, std::string * error)
   }
   if (!tools_registered_) {
     registerRvizTools(tools_, context_);
-    scene_ = makeContextScene(context_, application_.files);
+    scene_ = makeContextScene(
+      context_, application_.files, {application_.panels, application_.set_panel_visible});
     history_ = registerEditingTools(tools_, *scene_);
     publishing_ = makeContextPublishScene(context_);
     registerPublishTools(tools_, publishing_);

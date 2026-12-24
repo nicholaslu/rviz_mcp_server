@@ -144,6 +144,7 @@ others read RViz or change what it shows.
 | `edit_saved_view` | Keeps the current view under a name, as the Views panel's Save, or renames or removes a saved view; `set_view` switches to one with `saved` |
 | `list_tools`, `set_current_tool` | The tools with their settings, which is current, and the classes that can be added. A tool acts only when the person clicks in the view |
 | `edit_toolbar` | Adds or removes a tool, as the toolbar's + and -; `set_property` with `tool` changes its settings, such as the topic `publish_goal_pose` sends to |
+| `list_panels`, `edit_panels` | The panels and whether each is shown; adds a panel, or shows, hides or removes one. The panel the server runs in is not closed, and Nav2's Selector and Docking panels are not removed, since destroying them crashes RViz |
 | `read_config` | The configuration as it is, or a `.rviz` file's contents |
 | `save_config`, `load_config` | Write or load a `.rviz` file. The person at RViz is asked **when something could be lost** |
 | `publish_goal_pose` | As 2D Goal Pose: `x`, `y`, `yaw` (radians) in `frame`. Asks |

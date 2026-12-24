@@ -78,6 +78,22 @@ struct PanelInfo
   bool visible = false;
 };
 
+/// A panel as the panel tools see it.
+struct PanelEntry
+{
+  std::string name;
+  /// Empty where the application's panels are not classes.
+  std::string class_id;
+  bool visible = false;
+};
+
+/// An application's own say over its panels, as McpHost::Application has it.
+struct PanelControl
+{
+  std::function<std::vector<PanelInfo>()> panels;
+  std::function<bool(const std::string & name, bool visible)> set_panel_visible;
+};
+
 /// One thing picked in the 3D view.
 struct PickedObject
 {
@@ -148,6 +164,16 @@ public:
   virtual bool addTool(const std::string & class_id, std::string * error) = 0;
   virtual void removeTool(size_t index) = 0;
 
+  /// Nothing where this program's panels cannot be managed.
+  virtual std::optional<std::vector<PanelEntry>> panels() = 0;
+  /// The classes a panel can be made of; none where the panels are a fixed set
+  /// that is only shown and closed.
+  virtual std::vector<std::string> panelClasses() = 0;
+  virtual bool addPanel(
+    const std::string & class_id, const std::string & name, std::string * error) = 0;
+  virtual bool setPanelVisible(const std::string & name, bool visible) = 0;
+  virtual bool removePanel(const std::string & name, std::string * error) = 0;
+
   /// The configuration as RViz has it now, in the .rviz file format.
   virtual std::string configText() = 0;
   virtual std::string currentFile() = 0;
@@ -160,7 +186,7 @@ public:
 
 /// The Scene of a running RViz. `context` must outlive it.
 std::unique_ptr<Scene> makeContextScene(
-  rviz_common::DisplayContext * context, ConfigFiles files = {});
+  rviz_common::DisplayContext * context, ConfigFiles files = {}, PanelControl panels = {});
 
 }  // namespace rviz_mcp_server
 

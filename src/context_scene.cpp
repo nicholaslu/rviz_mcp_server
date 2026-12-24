@@ -38,6 +38,7 @@
 #include "rviz_common/yaml_config_reader.hpp"
 #include "rviz_common/yaml_config_writer.hpp"
 #include "rviz_mcp_server/scene.hpp"
+#include "context_panels.hpp"
 #include "context_pick.hpp"
 #include "manifest_types.hpp"
 
@@ -72,8 +73,9 @@ std::vector<std::string> builtInTypes(const Factory & factory, const QString & c
 class ContextScene : public Scene
 {
 public:
-  ContextScene(rviz_common::DisplayContext * context, ConfigFiles files)
-  : context_(context), files_(std::move(files)) {}
+  ContextScene(
+    rviz_common::DisplayContext * context, ConfigFiles files, PanelControl panels)
+  : context_(context), files_(std::move(files)), panels_(std::move(panels)) {}
 
 
   rviz_common::DisplayGroup * root() override {return context_->getRootDisplayGroup();}
@@ -264,6 +266,42 @@ public:
     context_->getToolManager()->removeTool(static_cast<int>(index));
   }
 
+  std::optional<std::vector<PanelEntry>> panels() override
+  {
+    if (!panels_.panels) {
+      return contextPanels(context_);
+    }
+    std::vector<PanelEntry> entries;
+    for (const auto & panel : panels_.panels()) {
+      entries.push_back({panel.name, "", panel.visible});
+    }
+    return entries;
+  }
+
+  std::vector<std::string> panelClasses() override
+  {
+    return panels_.panels ? std::vector<std::string>() : contextPanelClasses(context_);
+  }
+
+  bool addPanel(
+    const std::string & class_id, const std::string & name, std::string * error) override
+  {
+    return addContextPanel(context_, class_id, name, error);
+  }
+
+  bool setPanelVisible(const std::string & name, bool visible) override
+  {
+    if (panels_.panels) {
+      return panels_.set_panel_visible && panels_.set_panel_visible(name, visible);
+    }
+    return setContextPanelVisible(context_, name, visible);
+  }
+
+  bool removePanel(const std::string & name, std::string * error) override
+  {
+    return removeContextPanel(context_, name, error);
+  }
+
   std::string configText() override
   {
     rviz_common::Config config;
@@ -393,15 +431,18 @@ private:
 
   rviz_common::DisplayContext * context_;
   ConfigFiles files_;
+  PanelControl panels_;
   std::unique_ptr<rviz_common::PluginlibFactory<rviz_common::Display>> factory_;
   std::map<std::string, std::map<std::string, std::vector<std::string>>> manifests_;
 };
 
 }  // namespace
 
-std::unique_ptr<Scene> makeContextScene(rviz_common::DisplayContext * context, ConfigFiles files)
+std::unique_ptr<Scene> makeContextScene(
+  rviz_common::DisplayContext * context, ConfigFiles files,
+  PanelControl panels)
 {
-  return std::make_unique<ContextScene>(context, std::move(files));
+  return std::make_unique<ContextScene>(context, std::move(files), std::move(panels));
 }
 
 }  // namespace rviz_mcp_server

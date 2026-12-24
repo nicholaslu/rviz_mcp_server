@@ -18,6 +18,7 @@ Forthcoming
 * New tool ``edit_saved_view``, and ``set_view`` can switch to a saved view.
 * New tool ``edit_toolbar``; ``list_tools`` gives each tool's settings, and
   ``set_property`` changes them.
+* New tools ``list_panels`` and ``edit_panels``.
 
 0.1.0 (2026-12-24)
 ------------------

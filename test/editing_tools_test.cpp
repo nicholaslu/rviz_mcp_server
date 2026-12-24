@@ -311,6 +311,47 @@ public:
     toolbar.erase(toolbar.begin() + static_cast<std::ptrdiff_t>(index));
   }
   std::vector<FakeTool> toolbar;
+  std::optional<std::vector<PanelEntry>> panels() override
+  {
+    if (!has_panels) {
+      return std::nullopt;
+    }
+    return panel_list;
+  }
+  std::vector<std::string> panelClasses() override {return panel_classes;}
+  bool addPanel(
+    const std::string & class_id, const std::string & name, std::string * error) override
+  {
+    if (class_id == "other/Broken") {
+      *error = "the library is missing";
+      return false;
+    }
+    panel_list.push_back({name, class_id, true});
+    return true;
+  }
+  bool setPanelVisible(const std::string & name, bool visible) override
+  {
+    for (auto & panel : panel_list) {
+      if (panel.name == name) {
+        panel.visible = visible;
+        return true;
+      }
+    }
+    return false;
+  }
+  bool removePanel(const std::string & name, std::string *) override
+  {
+    panel_list.erase(
+      std::remove_if(
+        panel_list.begin(), panel_list.end(),
+        [&name](const PanelEntry & panel) {return panel.name == name;}), panel_list.end());
+    return true;
+  }
+  bool has_panels = true;
+  std::vector<std::string> panel_classes{
+    "rviz_common/Views", "rviz_common/Time", "other/Broken", "rviz_mcp_server/MCP Server"};
+  std::vector<PanelEntry> panel_list{
+    {"Views", "rviz_common/Views", true}, {"MCP Server", "rviz_mcp_server/MCP Server", true}};
   std::string configText() override {return "Visualization Manager:\n  now: true\n";}
   std::string currentFile() override {return "/tmp/open.rviz";}
   std::optional<bool> unsaved() override {return unsaved_changes;}
@@ -1319,6 +1360,85 @@ TEST_F(EditingToolsTest, TellsTwoToolsOfAKindApartByNumber)
   EXPECT_NE(std::string::npos, text(either).find("2, 3"));
   EXPECT_FALSE(call("edit_toolbar", Json{{"action", "remove"}, {"tool", 3}}).is_error);
   EXPECT_EQ(2u, scene.toolbar.size());
+}
+
+TEST_F(EditingToolsTest, ListsAddsHidesAndRemovesPanels)
+{
+  auto edit = [this](const char * action, const char * panel) {
+      return call("edit_panels", Json{{"action", action}, {"panel", panel}});
+    };
+  auto listed = call("list_panels").structured;
+  EXPECT_EQ("Views", listed["panels"][0]["name"]);
+  EXPECT_EQ(true, listed["panels"][0]["visible"]);
+  EXPECT_EQ(4u, listed["addable"].size());
+
+  auto result = edit("add", "Time");
+  ASSERT_FALSE(result.is_error) << text(result);
+  EXPECT_EQ("Time", result.structured["added"]);
+  EXPECT_FALSE(edit("hide", "Time").is_error);
+  EXPECT_FALSE(scene.panel_list[2].visible);
+  EXPECT_FALSE(edit("show", "rviz_common/Time").is_error);
+  EXPECT_TRUE(scene.panel_list[2].visible);
+  EXPECT_FALSE(edit("remove", "Time").is_error);
+  EXPECT_EQ(2u, scene.panel_list.size());
+  EXPECT_EQ(4, scene.changes);
+
+  const auto twice = edit("add", "Views");
+  EXPECT_TRUE(twice.is_error);
+  EXPECT_NE(std::string::npos, text(twice).find("already"));
+  EXPECT_FALSE(
+    call(
+      "edit_panels",
+      Json{{"action", "add"}, {"panel", "Views"}, {"name", "More views"}}).is_error);
+  EXPECT_TRUE(edit("add", "other/Broken").is_error);
+  EXPECT_TRUE(edit("add", "Nothing").is_error);
+  EXPECT_TRUE(edit("hide", "Nothing").is_error);
+  EXPECT_TRUE(edit("move", "Views").is_error);
+}
+
+TEST_F(EditingToolsTest, DoesNotCloseThePanelItRunsIn)
+{
+  for (const char * action : {"hide", "remove"}) {
+    const auto result = call("edit_panels", Json{{"action", action}, {"panel", "MCP Server"}});
+    EXPECT_TRUE(result.is_error) << action;
+  }
+  EXPECT_TRUE(
+    call("edit_panels", Json{{"action", "add"}, {"panel", "MCP Server"}}).is_error);
+  EXPECT_EQ(2u, scene.panel_list.size());
+  EXPECT_TRUE(scene.panel_list[1].visible);
+  EXPECT_EQ(0, scene.changes);
+}
+
+TEST_F(EditingToolsTest, OnlyShowsAndClosesPanelsThatAreAFixedSet)
+{
+  scene.panel_classes.clear();
+  scene.panel_list = {{"Views", "", false}, {"MCP Server", "", true}};
+  auto edit = [this](const char * action, const char * panel) {
+      return call("edit_panels", Json{{"action", action}, {"panel", panel}});
+    };
+  EXPECT_FALSE(call("list_panels").structured.contains("addable"));
+  EXPECT_FALSE(edit("add", "rviz_common/Views").is_error);
+  EXPECT_TRUE(scene.panel_list[0].visible);
+  EXPECT_FALSE(edit("remove", "Views").is_error);
+  EXPECT_FALSE(scene.panel_list[0].visible);
+  EXPECT_EQ(2u, scene.panel_list.size());
+  EXPECT_TRUE(edit("hide", "MCP Server").is_error);
+
+  scene.has_panels = false;
+  EXPECT_TRUE(call("list_panels").is_error);
+  EXPECT_TRUE(edit("show", "Views").is_error);
+}
+
+TEST_F(EditingToolsTest, KeepsAPanelWhoseRemovalEndsRViz)
+{
+  scene.panel_classes.push_back("nav2_rviz_plugins/Selector");
+  const auto added = call(
+    "edit_panels", Json{{"action", "add"}, {"panel", "nav2_rviz_plugins/Selector"}});
+  EXPECT_TRUE(added.structured.contains("note"));
+  EXPECT_TRUE(
+    call("edit_panels", Json{{"action", "remove"}, {"panel", "Selector"}}).is_error);
+  EXPECT_EQ(3u, scene.panel_list.size());
+  EXPECT_FALSE(call("edit_panels", Json{{"action", "hide"}, {"panel", "Selector"}}).is_error);
 }
 
 }  // namespace

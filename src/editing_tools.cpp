@@ -394,6 +394,159 @@ ToolResult editToolbar(Scene & scene, EditHistory & history, const Json & argume
   return ToolResult::json(result);
 }
 
+constexpr const char * kOwnPanelClass = "rviz_mcp_server/MCP Server";
+constexpr const char * kOwnPanel = "MCP Server";
+
+/// Nav2 panels that leave a thread running when they are destroyed, which ends
+/// RViz, from its own menu too.
+bool crashesWhenRemoved(const std::string & class_id)
+{
+  return class_id == "nav2_rviz_plugins/Selector" || class_id == "nav2_rviz_plugins/Docking";
+}
+
+/// What follows the last '/', or the whole.
+std::string shortName(const std::string & class_id)
+{
+  return class_id.substr(class_id.rfind('/') + 1);
+}
+
+ToolResult noPanels()
+{
+  return ToolResult::error("This program does not support managing panels.");
+}
+
+ToolResult listPanels(Scene & scene)
+{
+  const auto panels = scene.panels();
+  if (!panels) {
+    return noPanels();
+  }
+  Json listed = Json::array();
+  for (const auto & panel : *panels) {
+    Json entry{{"name", panel.name}, {"visible", panel.visible}};
+    if (!panel.class_id.empty()) {
+      entry["class_id"] = panel.class_id;
+    }
+    listed.push_back(std::move(entry));
+  }
+  Json result{{"panels", std::move(listed)}};
+  const auto classes = scene.panelClasses();
+  if (!classes.empty()) {
+    result["addable"] = classes;
+  }
+  return ToolResult::json(result);
+}
+
+/// The panel a call names, by its name, or by its class if one panel is of it.
+std::optional<PanelEntry> findPanel(
+  const std::vector<PanelEntry> & panels, const std::string & wanted, ToolResult * failure)
+{
+  std::vector<PanelEntry> named;
+  std::vector<PanelEntry> of_class;
+  std::vector<std::string> names;
+  for (const auto & panel : panels) {
+    names.push_back(panel.name);
+    const bool of_it = !panel.class_id.empty() &&
+      (panel.class_id == wanted || shortName(panel.class_id) == shortName(wanted));
+    if (panel.name == wanted) {
+      named.push_back(panel);
+    } else if (of_it) {
+      of_class.push_back(panel);
+    }
+  }
+  const auto & matches = named.empty() ? of_class : named;
+  if (matches.size() == 1) {
+    return matches.front();
+  }
+  *failure = ToolResult::error(
+    matches.empty() ?
+    "No panel '" + wanted + "'. The panels are:" + joined(names) :
+    "More than one panel is '" + wanted + "'; RViz tells them apart only by name.");
+  return std::nullopt;
+}
+
+ToolResult editPanels(Scene & scene, EditHistory & history, const Json & arguments)
+{
+  const Json action = arguments.value("action", Json());
+  if (action != "add" && action != "remove" && action != "show" && action != "hide") {
+    return ToolResult::error("'action' must be add, remove, show or hide.");
+  }
+  const auto wanted = stringArgument(arguments, "panel");
+  if (!wanted) {
+    return needs("panel");
+  }
+  const auto panels = scene.panels();
+  if (!panels) {
+    return noPanels();
+  }
+  const auto classes = scene.panelClasses();
+  // Where the panels are a fixed set, adding one is showing it, and removing
+  // it is closing it.
+  if (action == "add" && !classes.empty()) {
+    const auto class_id = resolveClass(*wanted, classes);
+    if (!class_id) {
+      return ToolResult::error(
+        "No panel class '" + *wanted + "'. The classes are:" + joined(classes));
+    }
+    if (*class_id == kOwnPanelClass) {
+      return ToolResult::error("This server has its panel already.");
+    }
+    const std::string name =
+      stringArgument(arguments, "name").value_or(shortName(*class_id));
+    for (const auto & panel : *panels) {
+      if (panel.name == name) {
+        return ToolResult::error(
+          "A panel is named '" + name + "' already; give another 'name', or show that one.");
+      }
+    }
+    std::string error;
+    if (!scene.addPanel(*class_id, name, &error)) {
+      return ToolResult::error("Could not add " + *class_id + ": " + error);
+    }
+    changed(scene, history);
+    Json result{{"added", name}, {"class_id", *class_id}};
+    if (crashesWhenRemoved(*class_id)) {
+      result["note"] =
+        "A fault in this panel makes RViz crash when the panel is destroyed, as on closing it.";
+    }
+    return ToolResult::json(result);
+  }
+
+  ToolResult failure;
+  const auto panel = findPanel(
+    *panels, classes.empty() ? shortName(*wanted) : *wanted, &failure);
+  if (!panel) {
+    return failure;
+  }
+  const bool show = action == "show" || action == "add";
+  if (!show &&
+    (panel->class_id == kOwnPanelClass || (panel->class_id.empty() && panel->name == kOwnPanel)))
+  {
+    return ToolResult::error(
+      "This server runs in that panel, so it is not closed from here: the person at RViz "
+      "sees what you do in it.");
+  }
+  if (action == "remove" && !classes.empty()) {
+    if (crashesWhenRemoved(panel->class_id)) {
+      return ToolResult::error(
+        "Removing this Nav2 panel makes RViz crash (a fault in the panel, from Panels > Delete "
+        "Panel too). Hide it instead.");
+    }
+    std::string error;
+    if (!scene.removePanel(panel->name, &error)) {
+      return ToolResult::error("Could not remove '" + panel->name + "': " + error);
+    }
+    changed(scene, history);
+    return ToolResult::json(Json{{"removed", panel->name}});
+  }
+  if (!scene.setPanelVisible(panel->name, show)) {
+    return ToolResult::error("RViz could not " + std::string(show ? "show" : "close") +
+             " '" + panel->name + "'.");
+  }
+  changed(scene, history);
+  return ToolResult::json(Json{{"panel", panel->name}, {"visible", show}});
+}
+
 Json viewJson(Scene & scene)
 {
   Json result{{"class_id", scene.currentViewClass()},
@@ -865,6 +1018,27 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
       {"action", "tool"}),
     false,
     [s, history](const Json & arguments) {return editToolbar(*s, *history, arguments);});
+
+  add(
+    registry, "list_panels", "List panels",
+    "RViz's panels, whether each is shown, and the classes that can be added. The windows of "
+    "Image and Camera displays are not among them; set_display_enabled shows those.",
+    objectSchema(Json::object()), true,
+    [s](const Json &) {return listPanels(*s);});
+
+  add(
+    registry, "edit_panels", "Edit the panels",
+    "Add a panel by class, or show, hide or remove one. remove deletes the panel and its own "
+    "settings, as Panels > Delete Panel does; to only make room, hide it.",
+    objectSchema(
+      Json{{"action", Json{{"type", "string"},
+          {"enum", Json::array({"add", "remove", "show", "hide"})}}},
+        {"panel", Json{{"type", "string"},
+            {"description", "With add, the class; otherwise a name from list_panels."}}},
+        {"name", Json{{"type", "string"}, {"description", "For add, the new panel's name."}}}},
+      {"action", "panel"}),
+    false,
+    [s, history](const Json & arguments) {return editPanels(*s, *history, arguments);});
 
   add(
     registry, "read_config", "Read a configuration",
