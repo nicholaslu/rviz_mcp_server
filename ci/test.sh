@@ -30,6 +30,12 @@ fi
 cd "$work"
 colcon --log-base "$work/log" build --base-paths "$repo" --event-handlers console_cohesion+ \
   --cmake-args -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+# ament_cppcheck fails where there is no cppcheck, as on GitHub's Macs.
+skip=()
+if ! command -v cppcheck > /dev/null; then
+  echo "cppcheck is not installed, so its test is left out"
+  skip=(--ctest-args -E '^cppcheck$')
+fi
 ${display[@]+"${display[@]}"} colcon --log-base "$work/log" test --base-paths "$repo" \
-  --event-handlers console_cohesion+
+  --event-handlers console_cohesion+ ${skip[@]+"${skip[@]}"}
 colcon test-result --test-result-base "$work/build" --verbose
