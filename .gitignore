@@ -1,0 +1,14 @@
+# colcon, when run in the package's own directory
+/build/
+/install/
+/log/
+
+__pycache__/
+*.pyc
+compile_commands.json
+.cache/
+.vscode/
+.idea/
+.DS_Store
+*~
+*.swp
