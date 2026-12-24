@@ -56,9 +56,14 @@
 #include "frame_file.hpp"  // NOLINT(build/include_subdir): private, beside this file
 #include "rviz_common/config.hpp"
 #include "rviz_common/display_context.hpp"
+#include "rviz_common/render_panel.hpp"
+#include "rviz_common/view_manager.hpp"
 #include "rviz_common/visualization_frame.hpp"
 #include "rviz_common/visualization_manager.hpp"
 #include "rviz_common/window_manager_interface.hpp"
+#include "rviz_rendering/render_window.hpp"
+#include "view_notice.hpp"  // NOLINT(build/include_subdir): private, beside this file
+#include "warning_sign.hpp"  // NOLINT(build/include_subdir): private, beside this file
 
 namespace rviz_mcp_server
 {
@@ -77,10 +82,6 @@ constexpr int kTimeColumn = 2;
 // the window's lower edge it is put.
 constexpr int kArmDelayMs = 1500;
 constexpr int kArmMargin = 40;
-// The notice in RViz's status bar. It has no padding above or below: the bar is
-// to stay as high as it was, and the text on the line of the others in it.
-const char kBadgeStyle[] =
-  "background: #c0392b; color: white; font-weight: bold; padding: 0px 6px; border-radius: 4px;";
 
 // The red of the warning beside the switch: darker on a light window, lighter
 // on a dark one, to be read on either. Looked up when painting, so that it
@@ -107,25 +108,8 @@ public:
 protected:
   void paintEvent(QPaintEvent *) override
   {
-    const qreal foot = fontMetrics().ascent();
-    const qreal high = fontMetrics().capHeight() + 3.0;
-    const qreal middle = width() / 2.0;
-    const qreal half = qMin(high * 0.6, middle - 1.0);
-    QPainterPath sign;
-    sign.moveTo(middle, foot - high);
-    sign.lineTo(middle + half, foot);
-    sign.lineTo(middle - half, foot);
-    sign.closeSubpath();
-    // The exclamation mark is a hole in it.
-    sign.addRect(QRectF(middle - 0.8, foot - high * 0.68, 1.6, high * 0.36));
-    sign.addEllipse(QPointF(middle, foot - high * 0.16), 0.9, 0.9);
-
     QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const QColor colour = warningColour(palette());
-    painter.setPen(QPen(colour, 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.setBrush(colour);
-    painter.drawPath(sign);
+    paintWarningSign(painter, fontMetrics(), width(), warningColour(palette()));
   }
 };
 
@@ -655,18 +639,18 @@ void McpPanel::showSwitch()
   }
   warning_->setVisible(on);
   if (!on) {
-    delete badge_.data();  // no need of RViz, which may be on its way out
+    if (notice_) {
+      notice_->hide();
+      notice_->deleteLater();  // its own button may be what turned this off
+      notice_ = nullptr;
+    }
     return;
   }
-  auto * manager = getDisplayContext()->getWindowManager();
-  auto * window = manager ? dynamic_cast<QMainWindow *>(manager->getParentWindow()) : nullptr;
-  if (!badge_ && window) {
-    // In the words of RViz Mercury's notice. They do not say where to turn it
-    // off, so the tooltip does.
-    badge_ = new QLabel("AI acts without asking");
-    badge_->setToolTip("Skip confirmations is on. Turn it off in the MCP Server panel.");
-    badge_->setStyleSheet(kBadgeStyle);
-    window->statusBar()->addPermanentWidget(badge_);
+  auto * views = getDisplayContext()->getViewManager();
+  auto * view = views ? views->getRenderPanel() : nullptr;
+  if (!notice_ && view) {
+    // Over the view, where a closed panel does not hide it.
+    notice_ = new ViewNotice(view->getRenderWindow(), [this] {skip_->setChecked(false);});
   }
 }
 

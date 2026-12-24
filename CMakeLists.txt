@@ -123,6 +123,7 @@ if(RVIZ_MCP_WITH_RVIZ)
       include/rviz_mcp_server/mcp_panel.hpp
       src/frame_file.cpp
       src/mcp_panel.cpp
+      src/view_notice.cpp
     )
     set_target_properties(rviz_mcp_panel PROPERTIES AUTOMOC ON)
     target_link_libraries(rviz_mcp_panel PUBLIC

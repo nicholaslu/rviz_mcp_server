@@ -73,7 +73,7 @@ private:
   /// Why the server could not start; an empty text takes it away.
   void setError(const QString & text);
   void showNoCalls();
-  /// Make the switch, the warning and the status bar say what the host does.
+  /// Make the switch, the warning and the notice over the view say what the host does.
   void showSwitch();
 
   std::unique_ptr<McpHost> host_;
@@ -90,9 +90,8 @@ private:
   QLabel * status_ = nullptr;
   QCheckBox * skip_ = nullptr;
   QWidget * warning_ = nullptr;
-  /// In RViz's status bar while the switch is on, where a closed panel does
-  /// not hide it.
-  QPointer<QLabel> badge_;
+  /// Over the 3D view while the switch is on.
+  QPointer<QWidget> notice_;
   QLabel * no_calls_ = nullptr;
   QTreeWidget * calls_ = nullptr;
   bool autostart_ = false;
