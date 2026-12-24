@@ -32,7 +32,10 @@ namespace rviz_mcp_server
 void registerDisplayTools(
   ToolRegistry & registry, Scene & scene, const std::shared_ptr<EditHistory> & history);
 
-/// What the editing tools' two files share.
+/// Registers pick, which reads what is in the 3D view.
+void registerPickTool(ToolRegistry & registry, Scene & scene);
+
+/// What the editing tools' files share.
 namespace detail
 {
 

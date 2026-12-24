@@ -15,12 +15,16 @@
 #ifndef RVIZ_MCP_SERVER__SCENE_HPP_
 #define RVIZ_MCP_SERVER__SCENE_HPP_
 
+#include <array>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
+
+#include "rviz_mcp_server/tool.hpp"
 
 namespace rviz_common
 {
@@ -74,6 +78,25 @@ struct PanelInfo
   bool visible = false;
 };
 
+/// One thing picked in the 3D view.
+struct PickedObject
+{
+  /// As the Selection panel names it; empty if it shows nothing for it.
+  std::string name;
+  /// What the panel shows of it, by name; null if nothing.
+  Json properties;
+  /// The path of the display it belongs to, or empty if that cannot be told.
+  std::string display;
+};
+
+/// What is at a place in the 3D view.
+struct ScenePick
+{
+  /// In the Fixed Frame; nothing where RViz can read no depth there.
+  std::optional<std::array<double, 3>> point;
+  std::vector<PickedObject> objects;
+};
+
 /// The parts of RViz the editing tools change. An interface so that the tools
 /// are tested without a renderer; every call is made on RViz's thread.
 class Scene
@@ -101,6 +124,13 @@ public:
   virtual std::vector<std::string> viewClasses() = 0;
   virtual void setViewClass(const std::string & class_id) = 0;
   virtual std::vector<std::string> savedViews() = 0;
+
+  virtual std::string fixedFrame() = 0;
+  /// The 3D view's size in the pixels it is drawn in; nothing if it has none.
+  virtual std::optional<std::pair<int, int>> viewSize() = 0;
+  /// Select what is in the rectangle, in those pixels, as the Select tool does,
+  /// and say what that is; with `point`, also where (x1, y1) is in 3D.
+  virtual ScenePick pick(int x1, int y1, int x2, int y2, bool point) = 0;
 
   virtual std::vector<ToolEntry> tools() = 0;
   virtual void setCurrentTool(size_t index) = 0;

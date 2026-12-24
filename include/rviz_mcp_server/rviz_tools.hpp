@@ -61,6 +61,9 @@ using EachProperty = std::function<void (rviz_common::properties::Property *, Js
 Json propertyJson(
   rviz_common::properties::Property * property, int max_depth = 8, const EachProperty & each = {});
 
+/// A property's value, or where it only holds others, their values by name.
+Json propertyValues(rviz_common::properties::Property * property);
+
 /// The status a display, or the global one, is carrying: its worst level and
 /// each message with its own.
 Json statusJson(rviz_common::properties::Property * parent);

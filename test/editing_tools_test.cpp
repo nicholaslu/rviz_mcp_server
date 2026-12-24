@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -239,6 +240,18 @@ public:
     orbit = makeView(class_id);
   }
   std::vector<std::string> savedViews() override {return {"Home"};}
+  std::string fixedFrame() override {return "map";}
+  std::optional<std::pair<int, int>> viewSize() override {return view_size;}
+  ScenePick pick(int x1, int y1, int x2, int y2, bool point) override
+  {
+    picked_at = {x1, y1, x2, y2};
+    asked_point = point;
+    return picks;
+  }
+  std::optional<std::pair<int, int>> view_size = std::make_pair(2000, 1000);
+  ScenePick picks;
+  std::array<int, 4> picked_at{};
+  bool asked_point = false;
   std::vector<ToolEntry> tools() override
   {
     return {{"Move Camera", "test/MoveCamera", current_tool == 0},
@@ -1068,6 +1081,86 @@ TEST_F(EditingToolsTest, LoadsAndSavesThroughTheScene)
   EXPECT_FALSE(call("load_config", Json{{"path", path}}).is_error);
   EXPECT_EQ(path, scene.loaded);
   EXPECT_TRUE(call("save_config", Json{{"path", directory + "/no/such/x.rviz"}}).is_error);
+}
+
+TEST_F(EditingToolsTest, PicksAtTheViewsPixelThatThePicturesStandsFor)
+{
+  scene.picks.point = std::array<double, 3>{2.75, 0.5, 0.25};
+  scene.picks.objects = {
+    {"Marker cube/1", Json{{"Position", Json{{"x", 3.0}}}, {"Shape", "cube"}}, "Marker"},
+    {"", nullptr, ""}};
+
+  // A picture half the view's size: its pixel 100 covers the view's 200 and 201.
+  const Json at{{"x", 100}, {"y", 50}, {"image_width", 1000}, {"image_height", 500}};
+  const auto result = call("pick", at);
+  ASSERT_FALSE(result.is_error) << text(result);
+  EXPECT_EQ((std::array<int, 4>{201, 101, 201, 101}), scene.picked_at);
+  EXPECT_TRUE(scene.asked_point);
+  EXPECT_EQ("map", result.structured["frame"]);
+  EXPECT_EQ(Json::array({2.75, 0.5, 0.25}), result.structured["point"]);
+  EXPECT_EQ(2u, result.structured["total"]);
+  const Json & first = result.structured["objects"][0];
+  EXPECT_EQ("Marker cube/1", first["name"]);
+  EXPECT_EQ("Marker", first["display"]);
+  EXPECT_EQ("cube", first["properties"]["Shape"]);
+  EXPECT_DOUBLE_EQ(3.0, first["properties"]["Position"]["x"].get<double>());
+  EXPECT_FALSE(result.structured["objects"][1].contains("display"));
+  EXPECT_EQ(0, scene.changes);  // a selection is in no configuration
+}
+
+TEST_F(EditingToolsTest, SaysWhetherNothingIsThereOrOnlyItsDepthCannotBeRead)
+{
+  const Json at{{"x", 1}, {"y", 1}, {"image_width", 2000}, {"image_height", 1000}};
+  auto result = call("pick", at);
+  EXPECT_TRUE(result.structured["point"].is_null());
+  EXPECT_EQ("Nothing is at that pixel.", result.structured["note"]);
+
+  scene.picks.objects = {{"", nullptr, "Grid"}};
+  result = call("pick", at);
+  EXPECT_TRUE(result.structured["point"].is_null());
+  EXPECT_NE(std::string::npos, result.structured["note"].get<std::string>().find("depth"));
+}
+
+TEST_F(EditingToolsTest, PicksARectangleAndListsOnlySoManyOfWhatIsInIt)
+{
+  for (int i = 0; i < 25; ++i) {
+    scene.picks.objects.push_back({"Point " + std::to_string(i), Json::object(), "Cloud"});
+  }
+  Json rectangle{{"x", 900}, {"y", 400}, {"x2", 100}, {"y2", 40},
+    {"image_width", 1000}, {"image_height", 500}};
+  auto result = call("pick", rectangle);
+  ASSERT_FALSE(result.is_error) << text(result);
+  EXPECT_EQ((std::array<int, 4>{201, 81, 1801, 801}), scene.picked_at);  // corners in order
+  EXPECT_FALSE(scene.asked_point);
+  EXPECT_FALSE(result.structured.contains("point"));
+  EXPECT_EQ(25u, result.structured["total"]);
+  EXPECT_EQ(10u, result.structured["objects"].size());
+
+  rectangle["max_objects"] = 500;
+  EXPECT_EQ(25u, call("pick", rectangle).structured["objects"].size());
+}
+
+TEST_F(EditingToolsTest, RefusesToPickWhereThePictureIsNotTheViewsAsItIsNow)
+{
+  const Json at{{"x", 10}, {"y", 10}, {"image_width", 800}, {"image_height", 800}};
+  const auto reshaped = call("pick", at);
+  EXPECT_TRUE(reshaped.is_error);
+  EXPECT_NE(std::string::npos, text(reshaped).find("capture it again"));
+
+  for (const Json & wrong : {Json{{"x", 1000}, {"y", 0}, {"image_width", 1000},
+        {"image_height", 500}},
+      Json{{"x", -1}, {"y", 0}, {"image_width", 1000}, {"image_height", 500}},
+      Json{{"x", 1}, {"y", 1}},
+      Json{{"x", 1}, {"y", 1}, {"x2", 5}, {"image_width", 1000}, {"image_height", 500}}})
+  {
+    EXPECT_TRUE(call("pick", wrong).is_error) << wrong.dump();
+  }
+  scene.view_size.reset();
+  EXPECT_TRUE(
+    call(
+      "pick",
+      Json{{"x", 1}, {"y", 1}, {"image_width", 1000}, {"image_height", 500}}).is_error);
+  EXPECT_EQ((std::array<int, 4>{}), scene.picked_at);
 }
 
 }  // namespace

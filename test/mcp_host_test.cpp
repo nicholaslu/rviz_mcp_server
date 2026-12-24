@@ -73,14 +73,15 @@ TEST(McpHostTest, ServesOnLoopbackAndReportsItself)
   ASSERT_TRUE(response);
   EXPECT_EQ(200, response->status);
   const Json tools = Json::parse(response->body)["result"]["tools"];
-  ASSERT_EQ(25u, tools.size());
+  ASSERT_EQ(26u, tools.size());
   EXPECT_EQ("list_displays", tools[0]["name"]);
   EXPECT_EQ("capture_view", tools[5]["name"]);
   EXPECT_EQ("list_display_classes", tools[6]["name"]);
-  EXPECT_EQ("load_config", tools[20]["name"]);
-  EXPECT_EQ("publish_goal_pose", tools[21]["name"]);
-  EXPECT_EQ("publish_point", tools[23]["name"]);
-  EXPECT_EQ("set_skip_confirmations", tools[24]["name"]);
+  const size_t count = tools.size();
+  EXPECT_EQ("load_config", tools[count - 5]["name"]);
+  EXPECT_EQ("publish_goal_pose", tools[count - 4]["name"]);
+  EXPECT_EQ("publish_point", tools[count - 2]["name"]);
+  EXPECT_EQ("set_skip_confirmations", tools[count - 1]["name"]);
 }
 
 TEST(McpHostTest, TheSwitchIsOnlyOnWhileTheServerRunsAndIsLogged)

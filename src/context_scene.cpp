@@ -38,6 +38,7 @@
 #include "rviz_common/yaml_config_reader.hpp"
 #include "rviz_common/yaml_config_writer.hpp"
 #include "rviz_mcp_server/scene.hpp"
+#include "context_pick.hpp"
 #include "manifest_types.hpp"
 
 namespace rviz_mcp_server
@@ -174,6 +175,15 @@ public:
       names.push_back(views->getViewAt(i)->getName().toStdString());
     }
     return names;
+  }
+
+  std::string fixedFrame() override {return context_->getFixedFrame().toStdString();}
+
+  std::optional<std::pair<int, int>> viewSize() override {return contextViewSize(context_);}
+
+  ScenePick pick(int x1, int y1, int x2, int y2, bool point) override
+  {
+    return pickInContext(context_, x1, y1, x2, y2, point);
   }
 
   std::vector<ToolEntry> tools() override

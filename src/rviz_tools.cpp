@@ -400,6 +400,19 @@ std::vector<DisplayEntry> collectDisplays(DisplayGroup * root)
   return entries;
 }
 
+Json propertyValues(Property * property)
+{
+  const Json entry = propertyJson(property, 0);
+  if (entry.contains("value") && !entry["value"].is_null()) {
+    return entry["value"];
+  }
+  Json held = Json::object();
+  for (int i = 0; i < property->numChildren(); ++i) {
+    held[property->childAt(i)->getName().toStdString()] = propertyValues(property->childAt(i));
+  }
+  return held;
+}
+
 Json statusJson(Property * parent)
 {
   StatusList * list = statusListOf(parent);

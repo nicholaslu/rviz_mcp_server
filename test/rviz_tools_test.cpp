@@ -196,6 +196,17 @@ TEST(ViewCaptureTest, RefusesWhatIsNotAPng)
   EXPECT_FALSE(pngSize(empty, &width, &height));
 }
 
+TEST(PropertyValuesTest, GivesValuesByNameWithoutTheirTypes)
+{
+  properties::Property object("Point 3");
+  new properties::FloatProperty("Intensity", 0.5f, "", &object);
+  auto * held = new properties::Property("Position", QVariant(), "", &object);
+  new properties::IntProperty("x", 4, "", held);
+
+  EXPECT_EQ(
+    (Json{{"Intensity", 0.5}, {"Position", Json{{"x", 4}}}}), propertyValues(&object));
+}
+
 Json statusOf(std::initializer_list<std::array<const char *, 3>> entries)
 {
   Json messages = Json::array();

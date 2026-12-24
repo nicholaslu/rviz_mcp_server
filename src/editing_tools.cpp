@@ -568,6 +568,7 @@ std::shared_ptr<EditHistory> registerEditingTools(ToolRegistry & registry, Scene
   Scene * s = &scene;
 
   registerDisplayTools(registry, scene, history);
+  registerPickTool(registry, scene);
 
   add(
     registry, "get_view", "Get the view",

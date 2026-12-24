@@ -133,6 +133,7 @@ others read RViz or change what it shows.
 | `set_fixed_frame` | Changes the fixed frame; nothing is published and no robot moves |
 | `list_tf_frames` | The TF frames with their parents, and whether each has a transform to the fixed frame, with the reason when it does not |
 | `capture_view` | A PNG of the 3D view, or with `display`, of an Image or Camera display's window, scaled to at most `max_width` pixels |
+| `pick` | What is at a pixel, or in a rectangle, of `capture_view`'s picture of the 3D view: the 3D point in the fixed frame, and each object there with its display and what the Selection panel shows. It selects them, as the Select tool does |
 | `list_display_classes` | The kinds of display that can be added, with the message types each takes |
 | `add_display` | As the Displays panel's Add or Duplicate: by `class_id`, by `topic` (which picks the class), or `copy_of` another, with the name, group and properties in the same call. Nothing is added if any part is wrong |
 | `remove_display`, `set_display_enabled` | As Remove and the checkbox |
