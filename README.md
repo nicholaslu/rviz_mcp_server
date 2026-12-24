@@ -32,13 +32,13 @@ For Ubuntu 24.04 with ROS 2 Jazzy installed from the ROS apt repository, and
 nothing else. `dpkg --print-architecture` says which of the two you need:
 `amd64` for the usual PC, `arm64` for a 64-bit ARM computer.
 
-Download `ros-jazzy-rviz-mcp-server_0.1.0-0noble_<architecture>.deb` from
+Download `ros-jazzy-rviz-mcp-server_0.2.0-0noble_<architecture>.deb` from
 [Releases](https://github.com/nicholaslu/rviz_mcp_server/releases), then in the
 directory it was saved to:
 
 ```bash
 sudo apt update
-sudo apt install ./ros-jazzy-rviz-mcp-server_0.1.0-0noble_amd64.deb
+sudo apt install ./ros-jazzy-rviz-mcp-server_0.2.0-0noble_amd64.deb
 ```
 
 `apt` brings what it depends on. The same command updates an older version.
