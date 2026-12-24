@@ -1,6 +1,6 @@
 # Icons
 
-`classes/McpPanel.svg` is the Model Context Protocol logo, shown beside the
+`classes/MCP Server.svg` is the Model Context Protocol logo, shown beside the
 *MCP Server* panel in RViz's Add New Panel dialog. RViz finds a class's icon at
 `package://<package>/icons/classes/<ClassName>.svg`.
 

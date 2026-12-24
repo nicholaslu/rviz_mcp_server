@@ -29,7 +29,7 @@ namespace rviz_mcp_server
 namespace
 {
 
-const char kMcp[] = "rviz_mcp_server/McpPanel";
+const char kMcp[] = "rviz_mcp_server/MCP Server";
 
 SplitPanels split(const char * yaml)
 {
@@ -52,7 +52,7 @@ TEST(SplitPanelsTest, TakesTheOneClassOutAndRemembersItsNameAndPlace)
   const auto result = split(
     "Panels:\n"
     "  - {Class: rviz_common/Displays, Name: Displays, Splitter Ratio: 0.5}\n"
-    "  - {Class: rviz_mcp_server/McpPanel, Name: Agent, Port: 9}\n"
+    "  - {Class: rviz_mcp_server/MCP Server, Name: Agent, Port: 9}\n"
     "  - {Class: rviz_common/Views, Name: Views}\n");
   EXPECT_TRUE(result.found);
   EXPECT_EQ("Agent", result.name);
@@ -67,8 +67,8 @@ TEST(SplitPanelsTest, OnlyTheFirstOfSeveralIsTheOneKept)
 {
   const auto result = split(
     "Panels:\n"
-    "  - {Class: rviz_mcp_server/McpPanel, Name: First}\n"
-    "  - {Class: rviz_mcp_server/McpPanel, Name: Second}\n");
+    "  - {Class: rviz_mcp_server/MCP Server, Name: First}\n"
+    "  - {Class: rviz_mcp_server/MCP Server, Name: Second}\n");
   EXPECT_EQ("First", result.name);
   EXPECT_EQ(0, result.others.listLength());
 }
