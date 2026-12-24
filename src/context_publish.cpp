@@ -18,6 +18,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <OgreQuaternion.h>  // NOLINT: cpplint cannot handle the include order here
 #include <OgreVector.h>  // NOLINT
@@ -96,24 +97,37 @@ public:
 
   std::string fixedFrame() override {return context_->getFixedFrame().toStdString();}
 
-  std::optional<PublishTarget> target(PublishKind kind, std::string * why) override
+  std::optional<PublishTarget> target(
+    PublishKind kind, const Json & which, std::string * why) override
   {
-    rviz_common::Tool * tool = find(kind, why);
+    rviz_common::Tool * tool = find(kind, which, why);
     if (!tool) {
       return std::nullopt;
     }
     auto * properties = tool->getPropertyContainer();
-    const std::string topic = properties->subProp("Topic")->getValue().toString().toStdString();
-
     PublishTarget target;
-    try {
-      auto node = context_->getRosNodeAbstraction().lock()->get_raw_node();
-      target.topic = node->get_node_topics_interface()->resolve_topic_name(topic);
-      target.subscribers = node->count_subscribers(target.topic);
-    } catch (const std::exception &) {
-      *why = std::string("The topic of RViz's ") + nameOf(kind) +
-        " tool is not a valid topic name.";
-      return std::nullopt;
+    if (!which.is_null()) {
+      target.tool = (tool->getName() + " (" + tool->getClassId() + ")").toStdString();
+    }
+    rviz_common::properties::Property * topic = nullptr;
+    for (int i = 0; i < properties->numChildren(); ++i) {
+      if (properties->childAt(i)->getName() == "Topic") {
+        topic = properties->childAt(i);
+      }
+    }
+    // One without a topic tells a panel or an action server in its own way,
+    // which only it knows. RViz's own always have one.
+    if (topic) {
+      try {
+        auto node = context_->getRosNodeAbstraction().lock()->get_raw_node();
+        target.topic = node->get_node_topics_interface()->resolve_topic_name(
+          topic->getValue().toString().toStdString());
+        target.subscribers = node->count_subscribers(target.topic);
+      } catch (const std::exception &) {
+        *why = "The topic of RViz's " + tool->getName().toStdString() +
+          " tool is not a valid topic name.";
+        return std::nullopt;
+      }
     }
     rviz_common::Config saved;
     properties->save(saved);
@@ -124,10 +138,10 @@ public:
     return target;
   }
 
-  void publish(PublishKind kind, const PublishValues & values) override
+  void publish(PublishKind kind, const Json & which, const PublishValues & values) override
   {
     std::string why;
-    rviz_common::Tool * tool = find(kind, &why);
+    rviz_common::Tool * tool = find(kind, which, &why);
     if (!tool) {
       throw std::runtime_error(why);
     }
@@ -200,9 +214,68 @@ private:
     }
   }
 
-  rviz_common::Tool * find(PublishKind kind, std::string * why)
+  static rviz_default_plugins::tools::PoseTool * asPoseTool(rviz_common::Tool * tool)
+  {
+    return dynamic_cast<rviz_default_plugins::tools::PoseTool *>(tool);
+  }
+
+  /// The tool named, if it is one that takes a goal.
+  rviz_common::Tool * findNamed(const Json & which, std::string * why)
+  {
+    auto * tools = context_->getToolManager();
+    const int count = tools ? tools->numTools() : 0;
+    std::vector<rviz_common::Tool *> found;
+    if (which.is_number_integer()) {
+      const auto number = which.get<std::int64_t>();
+      if (number >= 1 && number <= count) {
+        found.push_back(tools->getTool(static_cast<int>(number) - 1));
+      }
+    } else if (which.is_string()) {
+      const QString wanted = QString::fromStdString(which.get<std::string>());
+      for (int i = 0; i < count; ++i) {
+        auto * tool = tools->getTool(i);
+        if (tool->getName() == wanted || tool->getClassId() == wanted ||
+          tool->getClassId().endsWith("/" + wanted))
+        {
+          found.push_back(tool);
+        }
+      }
+    }
+    if (found.size() != 1) {
+      *why = found.empty() ? "RViz's toolbar has no tool " + which.dump() + "." :
+        "RViz's toolbar has " + std::to_string(found.size()) + " tools " + which.dump() +
+        "; give the number of one in list_tools.";
+      return nullptr;
+    }
+    if (!asPoseTool(found.front()) ||
+      found.front()->getClassId() == classOf(PublishKind::pose_estimate))
+    {
+      *why = "RViz's tool " + which.dump() + " is not one that sends a goal.";
+      return nullptr;
+    }
+    return found.front();
+  }
+
+  /// The tools that take a goal but are not RViz's own, for the model to name.
+  std::string otherGoalTools()
+  {
+    std::string names;
+    auto * tools = context_->getToolManager();
+    for (int i = 0; tools && i < tools->numTools(); ++i) {
+      auto * tool = tools->getTool(i);
+      if (asPoseTool(tool) && tool->getClassId() != classOf(PublishKind::pose_estimate)) {
+        names += (names.empty() ? "" : ", ") + tool->getClassId().toStdString();
+      }
+    }
+    return names;
+  }
+
+  rviz_common::Tool * find(PublishKind kind, const Json & which, std::string * why)
   {
     watch();
+    if (!which.is_null()) {
+      return findNamed(which, why);
+    }
     auto * tools = context_->getToolManager();
     rviz_common::Tool * found = nullptr;
     int count = 0;
@@ -216,12 +289,19 @@ private:
     if (count == 0) {
       *why = std::string("RViz's toolbar has no ") + nameOf(kind) +
         " tool, so there is no topic to publish to. edit_toolbar adds one.";
+      const std::string others = kind == PublishKind::goal_pose ? otherGoalTools() : "";
+      if (!others.empty()) {
+        *why += " Or name in 'tool' another that takes a goal: " + others + ".";
+      }
       return nullptr;
     }
     if (count > 1) {
       *why = std::string("RViz's toolbar has ") + std::to_string(count) + " " + nameOf(kind) +
         " tools, and it is not clear which topic is meant. list_tools shows their topics; "
         "edit_toolbar removes one.";
+      if (kind == PublishKind::goal_pose) {
+        *why += " Or give in 'tool' the number of the one meant.";
+      }
       return nullptr;
     }
     const bool usable = kind == PublishKind::point ?

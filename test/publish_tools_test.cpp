@@ -105,8 +105,10 @@ class FakeScene : public PublishScene
 {
 public:
   std::string frame = "map";
-  std::optional<PublishTarget> tool = PublishTarget{"/goal_pose", 1, "settings"};
+  std::optional<PublishTarget> tool = PublishTarget{"/goal_pose", "", 1, "settings"};
   std::vector<std::pair<PublishKind, PublishValues>> sent;
+  Json asked_for;
+  Json sent_with;
   int shown = 0;
   bool marked = false;
 
@@ -115,8 +117,13 @@ public:
   /// Run once, the next time the target is read.
   std::function<void()> on_target;
 
-  std::optional<PublishTarget> target(PublishKind, std::string * why) override
+  std::optional<PublishTarget> target(
+    PublishKind, const Json & which, std::string * why) override
   {
+    if (!which.is_null()) {
+      asked_for = which;
+      return PublishTarget{"", which.dump(), 0, "other settings"};
+    }
     if (on_target) {
       std::exchange(on_target, nullptr)();
     }
@@ -126,8 +133,9 @@ public:
     return tool;
   }
 
-  void publish(PublishKind kind, const PublishValues & values) override
+  void publish(PublishKind kind, const Json & which, const PublishValues & values) override
   {
+    sent_with = which;
     sent.emplace_back(kind, values);
   }
 
@@ -275,6 +283,27 @@ protected:
   std::atomic<int> dismissed_{0};
   std::string outcome_;
 };
+
+TEST_F(PublishToolsTest, AGoalCanGoThroughAToolThatIsNamedAndTheQuestionSaysWhich)
+{
+  Json arguments = goal();
+  arguments["tool"] = "nav2_rviz_plugins/GoalTool";
+  auto result = call("publish_goal_pose", arguments);
+  const auto question = waitForQuestion();
+  EXPECT_NE(std::string::npos, question.asked.message.find("Tool: \"nav2_rviz_plugins/GoalTool"));
+  EXPECT_NE(std::string::npos, question.asked.message.find("does not know where"));
+  EXPECT_EQ(std::string::npos, question.asked.message.find("Nothing is listening"));
+  question.answer(true);
+  const Json sent_goal = result.get();
+  EXPECT_FALSE(sent_goal["isError"]);
+  EXPECT_FALSE(sent_goal["structuredContent"].contains("topic"));
+  EXPECT_FALSE(sent_goal["structuredContent"].contains("subscribers"));
+  EXPECT_TRUE(sent_goal["structuredContent"].contains("tool"));
+  EXPECT_EQ(1u, sent());
+  EXPECT_EQ("nav2_rviz_plugins/GoalTool", scene_.sent_with);
+  EXPECT_EQ(true, sent_goal["structuredContent"]["handed_to_tool"]);
+  EXPECT_FALSE(sent_goal["structuredContent"].contains("published"));
+}
 
 TEST_F(PublishToolsTest, PublishesOnceAfterAYes)
 {
@@ -425,7 +454,7 @@ TEST_F(PublishToolsTest, WhatChangedWhileAskingIsNotPublished)
     main_.run_and_wait(
       [&] {
         scene_.frame = "map";
-        scene_.tool = PublishTarget{"/goal_pose", 1, "settings"};
+        scene_.tool = PublishTarget{"/goal_pose", "", 1, "settings"};
       });
     const Json body = allowedAfter(change);
     EXPECT_TRUE(body["isError"].get<bool>()) << text(body);

@@ -88,6 +88,7 @@ struct Request
 {
   PublishValues values;
   std::string frame;
+  Json tool;  // null for RViz's own
 };
 
 std::optional<ToolResult> read(PublishKind kind, const Json & arguments, Request * request)
@@ -106,6 +107,9 @@ std::optional<ToolResult> read(PublishKind kind, const Json & arguments, Request
     return ToolResult::error("Say in frame which frame the coordinates are in.");
   }
   request->frame = arguments["frame"].get<std::string>();
+  if (kind == PublishKind::goal_pose) {
+    request->tool = arguments.value("tool", Json());
+  }
   return std::nullopt;
 }
 
@@ -125,15 +129,17 @@ std::optional<ToolResult> wrongFrame(PublishScene & scene, const std::string & f
 
 /// Whether what the person was asked about is still what would be sent.
 std::optional<ToolResult> changedSince(
-  PublishScene & scene, PublishKind kind, const std::string & frame, const PublishTarget & asked)
+  PublishScene & scene, PublishKind kind, const Request & request, const PublishTarget & asked)
 {
   std::string why;
-  const auto now = scene.target(kind, &why);
+  const auto now = scene.target(kind, request.tool, &why);
+  const bool same = now && now->topic == asked.topic && now->tool == asked.tool &&
+    now->settings == asked.settings;
   std::string changed;
-  if (scene.fixedFrame() != frame) {
+  if (scene.fixedFrame() != request.frame) {
     changed = "The Fixed Frame changed";
-  } else if (!now || now->topic != asked.topic || now->settings != asked.settings) {
-    changed = std::string("RViz's ") + words(kind).tool + " tool changed";
+  } else if (!same) {
+    changed = "RViz's " + (asked.tool.empty() ? words(kind).tool : asked.tool) + " tool changed";
   } else if (asked.subscribers == 0 && now->subscribers > 0) {
     changed = "Something began to listen, which the person was told nothing did,";
   } else {
@@ -150,8 +156,10 @@ std::string question(
   PublishKind kind, const Request & request, const PublishTarget & target)
 {
   const PublishValues & values = request.values;
-  std::string message = "Topic: " + onOneLine(target.topic) +
-    "\nPosition: x " + number(values.x) + " m, y " + number(values.y) + " m";
+  std::string message = target.tool.empty() ? "" : "Tool: " + onOneLine(target.tool) + "\n";
+  message += target.topic.empty() ? "RViz does not know where this tool sends it." :
+    "Topic: " + onOneLine(target.topic);
+  message += "\nPosition: x " + number(values.x) + " m, y " + number(values.y) + " m";
   if (kind == PublishKind::point) {
     message += ", z " + number(values.z) + " m";
   }
@@ -160,7 +168,7 @@ std::string question(
     message += "\nHeading: " + number(degrees(values.yaw), "%.1f") + "\u00b0";
   }
   message += "\n";
-  if (target.subscribers == 0) {
+  if (target.subscribers == 0 && !target.topic.empty()) {
     message += "\nNothing is listening on this topic right now.";
   }
   return message + "\nShown in magenta in the 3D view.";
@@ -202,6 +210,13 @@ void add(
     properties["yaw"] = numberProperty(
       "Radians, counterclockwise from the frame's x axis.");
   }
+  if (kind == PublishKind::goal_pose) {
+    properties["tool"] = Json{
+      {"type", Json::array({"string", "integer"})},
+      {"description",
+        "Another toolbar tool that takes a goal, by name, class or number in list_tools. With "
+        "nav2_rviz_plugins/GoalTool the Navigation 2 panel can follow and cancel it."}};
+  }
 
   Tool tool;
   tool.name = said.name;
@@ -228,17 +243,18 @@ void add(
         return refusal;
       }
       std::string why;
-      const auto target = scene.target(kind, &why);
+      const auto target = scene.target(kind, request.tool, &why);
       if (!target) {
         return ToolResult::error(why);
       }
-      ask.consequence = "Sent to " + target->topic + " with nobody checking.";
+      ask.consequence = (target->topic.empty() ? "Sent with the tool " + target->tool :
+        "Sent to " + target->topic) + " with nobody checking.";
       ask.unasked_outcome = "published without asking";
       // Nobody is told how many listen then, so more of them is no change.
-      ask.still_unasked = [&scene, kind, frame = request.frame, before = *target]() {
+      ask.still_unasked = [&scene, kind, request, before = *target]() {
           PublishTarget now = before;
           now.subscribers = std::numeric_limits<size_t>::max();
-          return changedSince(scene, kind, frame, now);
+          return changedSince(scene, kind, request, now);
         };
       ask.note = [](ToolResult & done) {
           noteConsent(done, "allowed by the person at RViz", "published");
@@ -259,8 +275,8 @@ void add(
         };
       // Held by this question, not by the tool: another call may prepare its
       // own, and be turned away, while this one is open.
-      ask.still = [&scene, kind, frame = request.frame, before = *target]() {
-          return changedSince(scene, kind, frame, before);
+      ask.still = [&scene, kind, request, before = *target]() {
+          return changedSince(scene, kind, request, before);
         };
       ask.otherwise = std::string("The person can do it themselves with the ") + words(kind).tool +
         " tool in RViz's toolbar.";
@@ -276,19 +292,29 @@ void add(
         return *refusal;
       }
       std::string why;
-      const auto target = scene.target(kind, &why);
+      const auto target = scene.target(kind, request.tool, &why);
       if (!target) {
         return ToolResult::error(why);
       }
-      scene.publish(kind, request.values);
+      scene.publish(kind, request.tool, request.values);
+      // Where another tool sends a goal, and whether it does, is its own affair.
+      const bool known = !target->topic.empty();
       Json sent{
-        {"published", true}, {"topic", target->topic}, {"frame", request.frame},
+        {known ? "published" : "handed_to_tool", true}, {"frame", request.frame},
         {"x", request.values.x}, {"y", request.values.y},
-        {"subscribers", target->subscribers},
-        {"note",
+        {"note", known ?
           "The message was published. That does not mean that anything received or accepted "
-          "it, or that a robot will get there."},
+          "it, or that a robot will get there." :
+          "The tool was given the goal. What it did with it RViz cannot tell; the panel that "
+          "goes with the tool may show it (read_controls)."},
       };
+      if (!target->tool.empty()) {
+        sent["tool"] = target->tool;
+      }
+      if (!target->topic.empty()) {
+        sent["topic"] = target->topic;
+        sent["subscribers"] = target->subscribers;
+      }
       sent[kind == PublishKind::point ? "z" : "yaw"] =
         kind == PublishKind::point ? request.values.z : request.values.yaw;
       return ToolResult::json(sent);

@@ -36,7 +36,9 @@ enum class PublishKind {goal_pose, pose_estimate, point};
 /// Where one of those tools would send now, and with what.
 struct PublishTarget
 {
-  std::string topic;  // as resolved, remappings applied
+  std::string topic;  // as resolved, remappings applied; empty if not known
+  /// The tool it goes through, by name and class, where it was asked for.
+  std::string tool;
   size_t subscribers = 0;
   /// Everything about the tool that shapes what is sent. A change means that
   /// what the person was asked about is not what would go out.
@@ -60,11 +62,14 @@ public:
   virtual std::string fixedFrame() = 0;
 
   /// Nothing, and why, unless the toolbar holds exactly one tool of this kind
-  /// with a usable topic.
-  virtual std::optional<PublishTarget> target(PublishKind kind, std::string * why) = 0;
+  /// with a usable topic. `which` is null, or for a goal says which tool that
+  /// takes one: by name, by class, or by its place in list_tools.
+  virtual std::optional<PublishTarget> target(
+    PublishKind kind, const Json & which, std::string * why) = 0;
 
   /// Send as a click with that tool would, with its publisher.
-  virtual void publish(PublishKind kind, const PublishValues & values) = 0;
+  virtual void publish(
+    PublishKind kind, const Json & which, const PublishValues & values) = 0;
 
   /// Draw in the 3D view where it would go, until hide().
   virtual void show(PublishKind kind, const PublishValues & values) = 0;
