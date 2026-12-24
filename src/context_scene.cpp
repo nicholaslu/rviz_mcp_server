@@ -29,6 +29,7 @@
 #include "rviz_common/display_context.hpp"
 #include "rviz_common/display_group.hpp"
 #include "rviz_common/factory/pluginlib_factory.hpp"
+#include "rviz_common/ros_integration/ros_node_abstraction_iface.hpp"
 #include "rviz_common/tool.hpp"
 #include "rviz_common/tool_manager.hpp"
 #include "rviz_common/view_controller.hpp"
@@ -85,6 +86,14 @@ public:
           messageTypes(plugin.id)});
     }
     return classes;
+  }
+
+  std::map<std::string, std::vector<std::string>> topics() override
+  {
+    if (auto node = context_->getRosNodeAbstraction().lock()) {
+      return node->get_topic_names_and_types();
+    }
+    return {};
   }
 
   rviz_common::Display * makeDisplay(const std::string & class_id, std::string * error) override

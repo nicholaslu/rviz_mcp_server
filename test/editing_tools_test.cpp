@@ -106,6 +106,31 @@ public:
   properties::VectorProperty * offset;
   properties::StringProperty * locked;
   properties::Property * heading;
+
+  void initialize(rviz_common::DisplayContext *) override {}
+  void setTopic(const QString & name, const QString &) override {topic->setString(name);}
+};
+
+/// A display with no setting for a topic.
+class PlainDisplay : public rviz_common::Display
+{
+public:
+  PlainDisplay()
+  {
+    QObject::disconnect(this, SIGNAL(changed()), this, SLOT(onEnableChanged()));
+  }
+  void initialize(rviz_common::DisplayContext *) override {}
+};
+
+/// As DepthCloud, whose setTopic() does nothing with what RViz gives it.
+class DepthDisplay : public PlainDisplay
+{
+public:
+  DepthDisplay()
+  {
+    depth = new properties::StringProperty("Depth Map Topic", "", "", this);
+  }
+  properties::StringProperty * depth;
 };
 
 /// The root group of a running RViz is enabled; a display under a disabled
@@ -117,6 +142,19 @@ public:
   {
     QObject::disconnect(this, SIGNAL(changed()), this, SLOT(onEnableChanged()));
     setValue(true);
+  }
+  void initialize(rviz_common::DisplayContext *) override {}
+};
+
+class FakeGroup : public FakeRoot
+{
+public:
+  rviz_common::Display * createDisplay(const QString & class_id) override
+  {
+    rviz_common::Display * child = class_id == "rviz_common/Group" ?
+      static_cast<rviz_common::Display *>(new FakeGroup()) : new FakeDisplay();
+    child->setClassId(class_id);
+    return child;
   }
 };
 
@@ -139,7 +177,16 @@ public:
   rviz_common::DisplayGroup * root() override {return &group;}
   std::vector<DisplayClass> displayClasses() override
   {
-    return {{"test/Fake", "A fake.", {"test/msg/Cloud"}}, {"test/Broken", "Fails.", {}}};
+    return {{"test/Fake", "A fake.", {"test/msg/Cloud"}}, {"test/Broken", "Fails.", {}},
+      {"test/Camera", "", {"test/msg/Image"}}, {"test/Image", "", {"test/msg/Image"}},
+      {"test/Listens", "", {"test/msg/Tree"}}, {"test/Plain", "", {}},
+      {"test/Depth", "", {"test/msg/Depth"}}, {"rviz_common/Group", "", {}}};
+  }
+  std::map<std::string, std::vector<std::string>> topics() override
+  {
+    return {{"/cloud", {"test/msg/Cloud"}}, {"/image", {"test/msg/Image"}},
+      {"/tree", {"test/msg/Tree"}}, {"/depth", {"test/msg/Depth"}},
+      {"/odd", {"test/msg/Odd"}}};
   }
   rviz_common::Display * makeDisplay(const std::string & class_id, std::string * error) override
   {
@@ -147,7 +194,18 @@ public:
       *error = "the library is missing";
       return nullptr;
     }
-    return new FakeDisplay();
+    rviz_common::Display * display;
+    if (class_id == "rviz_common/Group") {
+      display = new FakeGroup();
+    } else if (class_id == "test/Listens" || class_id == "test/Plain") {
+      display = new PlainDisplay();
+    } else if (class_id == "test/Depth") {
+      display = new DepthDisplay();
+    } else {
+      display = new FakeDisplay();
+    }
+    display->setClassId(QString::fromStdString(class_id));
+    return display;
   }
   void initializeDisplay(rviz_common::Display *) override {++initialized;}
   void configChanged() override {++changes;}
@@ -326,6 +384,112 @@ TEST_F(EditingToolsTest, RefusesAClassThatIsUnknownOrWillNotLoad)
   EXPECT_TRUE(call("add_display").is_error);
   EXPECT_EQ(1, scene.group.numDisplays());
   EXPECT_EQ(0, scene.changes);
+}
+
+TEST_F(EditingToolsTest, PicksTheClassThatShowsATopic)
+{
+  const auto added = call("add_display", Json{{"topic", "/cloud"}});
+  ASSERT_FALSE(added.is_error) << text(added);
+  EXPECT_EQ("test/Fake", added.structured["class_id"]);
+  auto * cloud = dynamic_cast<FakeDisplay *>(scene.group.getDisplayAt(1));
+  ASSERT_NE(nullptr, cloud);
+  EXPECT_EQ("/cloud", cloud->topic->getStdString());
+  EXPECT_TRUE(cloud->isEnabled());
+
+  // Without the leading slash, and with the class said.
+  EXPECT_FALSE(call("add_display", Json{{"topic", "image"}, {"class_id", "Camera"}}).is_error);
+  EXPECT_EQ(
+    "/image", dynamic_cast<FakeDisplay *>(scene.group.getDisplayAt(2))->topic->getStdString());
+}
+
+TEST_F(EditingToolsTest, DoesNotGuessBetweenClassesOrTypes)
+{
+  const auto two = call("add_display", Json{{"topic", "/image"}});
+  EXPECT_TRUE(two.is_error);
+  EXPECT_NE(std::string::npos, text(two).find("test/Camera"));
+  EXPECT_NE(std::string::npos, text(two).find("test/Image"));
+
+  const auto missing = call("add_display", Json{{"topic", "/gone"}});
+  EXPECT_TRUE(missing.is_error);
+  EXPECT_NE(std::string::npos, text(missing).find("There is no topic '/gone'"));
+  EXPECT_NE(std::string::npos, text(missing).find("/cloud (test/msg/Cloud)"));
+
+  EXPECT_TRUE(call("add_display", Json{{"topic", "/odd"}}).is_error);
+  const auto wrong = call("add_display", Json{{"topic", "/cloud"}, {"class_id", "Camera"}});
+  EXPECT_TRUE(wrong.is_error);
+  EXPECT_NE(std::string::npos, text(wrong).find("test/Fake"));
+  EXPECT_EQ(1, scene.group.numDisplays());
+  EXPECT_EQ(0, scene.changes);
+}
+
+TEST_F(EditingToolsTest, TakesATopicThatIsNotThereYetOrOfATypeNoClassNames)
+{
+  const auto waiting = call("add_display", Json{{"topic", "/later"}, {"class_id", "Fake"}});
+  EXPECT_FALSE(waiting.is_error);
+  EXPECT_TRUE(waiting.structured.contains("note"));
+  EXPECT_FALSE(
+    call("add_display", Json{{"topic", "/odd"}, {"class_id", "Fake"}}).is_error);
+}
+
+TEST_F(EditingToolsTest, KnowsWhereAClassKeepsItsTopic)
+{
+  EXPECT_FALSE(call("add_display", Json{{"topic", "/depth"}}).is_error);
+  EXPECT_EQ(
+    "/depth", dynamic_cast<DepthDisplay *>(scene.group.getDisplayAt(1))->depth->getStdString());
+  // One that says it shows the type and has no setting for it listens by itself.
+  EXPECT_FALSE(call("add_display", Json{{"topic", "/tree"}}).is_error);
+  const auto plain = call("add_display", Json{{"topic", "/later"}, {"class_id", "Plain"}});
+  EXPECT_TRUE(plain.is_error);
+  EXPECT_NE(std::string::npos, text(plain).find("takes no topic"));
+  EXPECT_EQ(3, scene.group.numDisplays());
+}
+
+TEST_F(EditingToolsTest, SetsPropertiesAsItAddsOrAddsNothing)
+{
+  const auto added = call(
+    "add_display", Json{{"class_id", "Fake"}, {"name", "Red"},
+      {"properties", Json{{"Color", "255; 0; 0"}, {"Topic/Depth", 9}}}});
+  ASSERT_FALSE(added.is_error) << text(added);
+  auto * red = dynamic_cast<FakeDisplay *>(scene.group.getDisplayAt(1));
+  EXPECT_EQ(QColor(255, 0, 0), red->color->getColor());
+  EXPECT_EQ(9, red->depth->getInt());
+
+  const auto bad = call(
+    "add_display", Json{{"class_id", "Fake"},
+      {"properties", Json{{"Color", "0; 0; 0"}, {"Colour", 1}, {"Style", "Stars"}}}});
+  EXPECT_TRUE(bad.is_error);
+  EXPECT_NE(std::string::npos, text(bad).find("Nothing was added"));
+  EXPECT_NE(std::string::npos, text(bad).find("'Colour'"));
+  EXPECT_NE(std::string::npos, text(bad).find("'Style'"));
+  EXPECT_EQ(2, scene.group.numDisplays());
+  EXPECT_EQ(1, scene.changes);
+  for (const Json & arguments : {
+        Json{{"class_id", "Fake"}, {"properties", "Color"}},
+        Json{{"class_id", "Fake"}, {"name", ""}}, Json{{"topic", 3}},
+        Json{{"class_id", "test/Broken"}, {"topic", "/later"}}})
+  {
+    EXPECT_TRUE(call("add_display", arguments).is_error) << arguments;
+  }
+  EXPECT_EQ(2, scene.group.numDisplays());
+}
+
+TEST_F(EditingToolsTest, AddsIntoAGroup)
+{
+  EXPECT_FALSE(call("add_display", Json{{"class_id", "Group"}, {"name", "Sensors"}}).is_error);
+  const auto added = call("add_display", Json{{"topic", "/cloud"}, {"group", "Sensors"}});
+  ASSERT_FALSE(added.is_error) << text(added);
+  EXPECT_EQ("Sensors/Fake", added.structured["path"]);
+  auto * group = qobject_cast<rviz_common::DisplayGroup *>(scene.group.getDisplayAt(1));
+  ASSERT_NE(nullptr, group);
+  EXPECT_EQ(1, group->numDisplays());
+
+  const auto missing = call("add_display", Json{{"class_id", "Fake"}, {"group", "Nope"}});
+  EXPECT_TRUE(missing.is_error);
+  const auto not_one = call("add_display", Json{{"class_id", "Fake"}, {"group", "Cloud"}});
+  EXPECT_TRUE(not_one.is_error);
+  EXPECT_NE(std::string::npos, text(not_one).find("not a group"));
+  EXPECT_EQ(2, scene.group.numDisplays());
+  EXPECT_EQ(1, group->numDisplays());
 }
 
 TEST_F(EditingToolsTest, RemovesADisplayAndNamesTheOthersWhenItIsNotThere)

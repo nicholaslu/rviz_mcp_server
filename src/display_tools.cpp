@@ -13,7 +13,9 @@
 // limitations under the License.
 
 #include <algorithm>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,6 +37,7 @@ using detail::needs;
 using detail::objectSchema;
 using detail::resolveClass;
 using detail::setBelow;
+using detail::setSeveral;
 using detail::stringArgument;
 using rviz_common::Display;
 using rviz_common::DisplayGroup;
@@ -93,6 +96,280 @@ Json displaySchema()
   return Json{{"type", "string"}, {"description", "Name, or path 'Group/Name'."}};
 }
 
+/// The group to put a display in: the top level for "", else the one a name or
+/// path names.
+struct FoundGroup
+{
+  DisplayGroup * group = nullptr;
+  std::string path;
+  ToolResult failure;
+};
+
+FoundGroup findGroup(DisplayGroup * root, const std::string & wanted)
+{
+  FoundGroup group;
+  if (wanted.empty()) {
+    group.group = root;
+    return group;
+  }
+  const FoundDisplay found = findOne(root, wanted);
+  if (!found.display) {
+    group.failure = found.failure;
+    return group;
+  }
+  group.group = qobject_cast<DisplayGroup *>(found.display);
+  group.path = found.path;
+  if (!group.group) {
+    group.failure = ToolResult::error(
+      "'" + found.path + "' is not a group; add one with add_display, class_id 'Group'.");
+  }
+  return group;
+}
+
+/// Names are how displays are told apart here, so a second Grid is "Grid2".
+std::string unusedName(
+  DisplayGroup * root, const std::string & wanted, const Display * renamed = nullptr)
+{
+  // The first two rows of the tree are not displays, but set_property takes them
+  // by these names.
+  std::vector<std::string> taken{kGlobalOptions, "Global Status"};
+  for (const auto & entry : collectDisplays(root)) {
+    if (entry.display != renamed) {
+      taken.push_back(entry.display->getNameStd());
+    }
+  }
+  std::string name = wanted;
+  for (int i = 2; std::find(taken.begin(), taken.end(), name) != taken.end(); ++i) {
+    name = wanted + std::to_string(i);
+  }
+  return name;
+}
+
+/// Remove a display and, for a group, what is in it.
+void discard(Display * display)
+{
+  // Off first, which stops it subscribing and hides what it draws, then gone at
+  // once, as loading a configuration does. Not deleteLater(), which the Displays
+  // panel uses: an application that runs no Qt event loop of its own, as RViz
+  // Mercury, never gets to it, and the display stays drawn.
+  display->setEnabled(false);
+  if (auto * parent = qobject_cast<DisplayGroup *>(display->getParent())) {
+    parent->takeDisplay(display);
+  }
+  delete display;
+}
+
+std::string listed(const std::vector<std::string> & items)
+{
+  std::string out;
+  for (const auto & item : items) {
+    out += (out.empty() ? "" : ", ") + item;
+  }
+  return out;
+}
+
+bool shows(const DisplayClass & display_class, const std::vector<std::string> & types)
+{
+  return std::any_of(
+    types.begin(), types.end(), [&](const std::string & type) {
+      return std::find(
+        display_class.message_types.begin(), display_class.message_types.end(), type) !=
+             display_class.message_types.end();
+    });
+}
+
+/// The class a new display is to be of, and what goes with its topic.
+struct Choice
+{
+  std::string class_id;
+  std::string type;  // the topic's, where it has one
+  bool reads_type = false;  // the class says it shows that type
+  std::string note;
+  std::optional<ToolResult> failure;
+};
+
+Choice chooseClass(Scene & scene, const std::string & class_id, const std::string & topic)
+{
+  Choice choice;
+  const auto classes = scene.displayClasses();
+  std::vector<std::string> ids;
+  for (const auto & item : classes) {
+    ids.push_back(item.class_id);
+  }
+  if (!class_id.empty()) {
+    const auto resolved = resolveClass(class_id, ids);
+    if (!resolved) {
+      choice.failure = ToolResult::error(
+        "No display class '" + class_id + "'; see list_display_classes.");
+      return choice;
+    }
+    choice.class_id = *resolved;
+  }
+  if (topic.empty()) {
+    return choice;
+  }
+
+  const auto topics = scene.topics();
+  const auto found = topics.find(topic);
+  const std::vector<std::string> types =
+    found == topics.end() ? std::vector<std::string>() : found->second;
+  std::vector<std::string> candidates;
+  for (const auto & item : classes) {
+    if (shows(item, types)) {
+      candidates.push_back(item.class_id);
+      choice.reads_type = choice.reads_type || item.class_id == choice.class_id;
+    }
+  }
+  choice.type = types.empty() ? std::string() : types.front();
+
+  if (choice.class_id.empty()) {
+    if (types.empty()) {
+      std::vector<std::string> showable;
+      for (const auto & other : topics) {
+        if (std::any_of(
+            classes.begin(), classes.end(),
+            [&](const DisplayClass & item) {return shows(item, other.second);}))
+        {
+          showable.push_back(other.first + " (" + listed(other.second) + ")");
+        }
+      }
+      choice.failure = ToolResult::error(
+        "There is no topic '" + topic + "' now, so its message type is not known; give "
+        "class_id as well to add the display anyway." +
+        (showable.empty() ? "" : " The topics that can be shown:" + joined(showable)));
+    } else if (candidates.empty()) {
+      choice.failure = ToolResult::error(
+        "No display says it shows " + listed(types) + ", which '" + topic +
+        "' carries; give class_id.");
+    } else if (candidates.size() > 1) {
+      choice.failure = ToolResult::error(
+        "More than one display shows " + listed(types) + ", which '" + topic +
+        "' carries; give class_id:" + joined(candidates));
+    } else {
+      choice.class_id = candidates.front();
+      choice.reads_type = true;
+    }
+    return choice;
+  }
+
+  if (types.empty()) {
+    choice.note = "There is no topic '" + topic + "' yet; the display waits for it.";
+  } else if (!choice.reads_type && !candidates.empty()) {
+    // A type no class names may be a transport's, such as a compressed cloud's,
+    // so only one that another class names counts against this one.
+    choice.failure = ToolResult::error(
+      choice.class_id + " does not show " + listed(types) + ", which '" + topic +
+      "' carries; these do:" + joined(candidates));
+  }
+  return choice;
+}
+
+/// Whether one of the display's own settings holds the topic, or, as
+/// InteractiveMarkers does, the namespace it is in.
+bool holdsTopic(Display * display, const QString & topic)
+{
+  for (int i = 0; i < display->numChildren(); ++i) {
+    const QString value = display->childAt(i)->getValue().toString();
+    if (value.size() > 1 && (topic == value || topic.startsWith(value + "/"))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Give a display its topic, as Add Display's "By topic" tab does. False if it
+/// has nowhere to put one.
+bool giveTopic(Display * display, const std::string & topic, const Choice & choice)
+{
+  const QString name = QString::fromStdString(topic);
+  // DepthCloud's setTopic() takes no topic that RViz's own dialog gives it.
+  if (Property * depth = findProperty(display, "Depth Map Topic")) {
+    depth->setValue(name);
+    return true;
+  }
+  display->setTopic(name, QString::fromStdString(choice.type));
+  if (holdsTopic(display, name)) {
+    return true;
+  }
+  if (Property * description = findProperty(display, "Description Topic")) {
+    description->setValue(name);
+    return true;
+  }
+  return choice.reads_type;  // as TF, which subscribes by itself
+}
+
+ToolResult addDisplay(Scene & scene, EditHistory & history, const Json & arguments)
+{
+  for (const char * key : {"class_id", "topic", "name"}) {
+    if (arguments.contains(key) && !stringArgument(arguments, key)) {
+      return needs(key);
+    }
+  }
+  const std::string class_id = stringArgument(arguments, "class_id").value_or("");
+  std::string topic = stringArgument(arguments, "topic").value_or("");
+  if (!topic.empty() && topic.front() != '/') {
+    topic.insert(0, "/");
+  }
+  if (class_id.empty() && topic.empty()) {
+    return ToolResult::error("Give 'class_id', 'topic', or both.");
+  }
+  const Json enabled = arguments.value("enabled", Json(true));
+  if (!enabled.is_boolean()) {
+    return ToolResult::error("'enabled' must be true or false.");
+  }
+  const Json wanted = arguments.value("properties", Json::object());
+  if (!wanted.is_object()) {
+    return ToolResult::error("'properties' must be an object of property names and values.");
+  }
+  const Json into = arguments.value("group", Json(""));
+  if (!into.is_string()) {
+    return ToolResult::error("'group' must be the name or path of a group.");
+  }
+  const FoundGroup group = findGroup(scene.root(), into.get<std::string>());
+  if (!group.group) {
+    return group.failure;
+  }
+  const Choice choice = chooseClass(scene, class_id, topic);
+  if (choice.failure) {
+    return *choice.failure;
+  }
+  const std::string name = unusedName(
+    scene.root(), stringArgument(arguments, "name").value_or(
+      choice.class_id.substr(choice.class_id.rfind('/') + 1)));
+
+  std::string error;
+  Display * display = scene.makeDisplay(choice.class_id, &error);
+  if (!display) {
+    return ToolResult::error("Could not load " + choice.class_id + ": " + error);
+  }
+  group.group->addDisplay(display);
+  scene.initializeDisplay(display);
+  display->setName(QString::fromStdString(name));
+  const std::string path = group.path.empty() ? name : group.path + "/" + name;
+
+  // Set up while it is still off, so that it subscribes once, as asked; and
+  // taken out again if any of it cannot be done.
+  if (!topic.empty() && !giveTopic(display, topic, choice)) {
+    discard(display);
+    return ToolResult::error(
+      "Nothing was added: " + choice.class_id + " takes no topic.");
+  }
+  const auto failures = setSeveral(display, path, wanted, nullptr);
+  if (!failures.empty()) {
+    discard(display);
+    return ToolResult::error("Nothing was added:" + joined(failures));
+  }
+  display->setEnabled(enabled.get<bool>());
+  changed(scene, history);
+
+  Json result{{"added", name}, {"path", path}, {"class_id", choice.class_id},
+    {"display", propertyJson(display, 2)}};
+  if (!choice.note.empty()) {
+    result["note"] = choice.note;
+  }
+  return ToolResult::json(result);
+}
+
 }  // namespace
 
 void registerDisplayTools(
@@ -118,55 +395,18 @@ void registerDisplayTools(
 
   add(
     registry, "add_display", "Add a display",
-    "Add a display, enabled by default. Set its topic with set_property 'Topic'.",
+    "Add a display, enabled by default. With 'topic' alone, its class is the one that shows the "
+    "topic's message type. 'properties' sets others at once, as in {\"Size (m)\": 0.1}. If "
+    "anything is wrong, nothing is added.",
     objectSchema(
       Json{{"class_id", Json{{"type", "string"},
-          {"description", "From list_display_classes; 'Grid' will do if unambiguous."}}},
-        {"name", Json{{"type", "string"}}}, {"enabled", Json{{"type", "boolean"}}}},
-      {"class_id"}),
+          {"description", "From list_display_classes, such as 'Grid' or 'Group'."}}},
+        {"topic", Json{{"type", "string"}, {"description", "ROS topic to show."}}},
+        {"name", Json{{"type", "string"}}}, {"enabled", Json{{"type", "boolean"}}},
+        {"properties", Json{{"type", "object"}}},
+        {"group", Json{{"type", "string"}, {"description", "Group to put it in."}}}}),
     false,
-    [s, history](const Json & arguments) {
-      const auto wanted = stringArgument(arguments, "class_id");
-      if (!wanted) {
-        return needs("class_id");
-      }
-      std::vector<std::string> ids;
-      for (const auto & item : s->displayClasses()) {
-        ids.push_back(item.class_id);
-      }
-      const auto class_id = resolveClass(*wanted, ids);
-      if (!class_id) {
-        return ToolResult::error(
-          "No display class '" + *wanted + "'; see list_display_classes.");
-      }
-      const Json enabled = arguments.value("enabled", Json(true));
-      if (!enabled.is_boolean()) {
-        return ToolResult::error("'enabled' must be true or false.");
-      }
-      std::string name = stringArgument(arguments, "name").value_or(
-        class_id->substr(class_id->rfind('/') + 1));
-      // Names are how displays are told apart here, so a second Grid is "Grid2".
-      std::vector<std::string> taken;
-      for (const auto & entry : collectDisplays(s->root())) {
-        taken.push_back(entry.display->getNameStd());
-      }
-      const std::string base = name;
-      for (int i = 2; std::find(taken.begin(), taken.end(), name) != taken.end(); ++i) {
-        name = base + std::to_string(i);
-      }
-      std::string error;
-      Display * display = s->makeDisplay(*class_id, &error);
-      if (!display) {
-        return ToolResult::error("Could not load " + *class_id + ": " + error);
-      }
-      s->root()->addDisplay(display);
-      s->initializeDisplay(display);
-      display->setName(QString::fromStdString(name));
-      display->setEnabled(enabled.get<bool>());
-      changed(*s, *history);
-      return ToolResult::json(
-        Json{{"added", name}, {"class_id", *class_id}, {"display", propertyJson(display, 2)}});
-    });
+    [s, history](const Json & arguments) {return addDisplay(*s, *history, arguments);});
 
   add(
     registry, "remove_display", "Remove a display",
@@ -181,17 +421,10 @@ void registerDisplayTools(
       if (!found.display) {
         return found.failure;
       }
-      auto * parent = qobject_cast<DisplayGroup *>(found.display->getParent());
-      if (!parent) {
+      if (!qobject_cast<DisplayGroup *>(found.display->getParent())) {
         return ToolResult::error("'" + found.path + "' cannot be removed.");
       }
-      // Off first, which stops it subscribing and hides what it draws, then gone
-      // at once, as loading a configuration does. Not deleteLater(), which the
-      // Displays panel uses: an application that runs no Qt event loop of its
-      // own, as RViz Mercury, never gets to it, and the display stays drawn.
-      found.display->setEnabled(false);
-      parent->takeDisplay(found.display);
-      delete found.display;
+      discard(found.display);
       changed(*s, *history);
       return ToolResult::json(Json{{"removed", found.path}});
     });

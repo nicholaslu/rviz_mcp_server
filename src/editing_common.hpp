@@ -55,6 +55,12 @@ ToolResult setBelow(
   rviz_common::properties::Property * root, const std::string & where, const std::string & path,
   const Json & value);
 
+/// Set each property `wanted` names below `root`, and return what could not be;
+/// the names of the ones set go to `done`, if it is wanted.
+std::vector<std::string> setSeveral(
+  rviz_common::properties::Property * root, const std::string & where, const Json & wanted,
+  std::vector<std::string> * done);
+
 Json objectSchema(Json properties, std::vector<std::string> required = {});
 
 void add(

@@ -16,6 +16,7 @@
 #define RVIZ_MCP_SERVER__SCENE_HPP_
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -76,6 +77,8 @@ public:
   virtual rviz_common::DisplayGroup * root() = 0;
 
   virtual std::vector<DisplayClass> displayClasses() = 0;
+  /// The ROS topics there are now, each with its message types.
+  virtual std::map<std::string, std::vector<std::string>> topics() = 0;
   /// A display of this class, in no group yet, or nullptr with the reason.
   virtual rviz_common::Display * makeDisplay(const std::string & class_id, std::string * error) = 0;
   /// Called once the display is in its group.

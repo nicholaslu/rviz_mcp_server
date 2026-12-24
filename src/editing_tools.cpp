@@ -142,6 +142,33 @@ ToolResult setBelow(
   return ToolResult::json(Json{{"target", where}, {"property", propertyJson(property, 1)}});
 }
 
+std::vector<std::string> setSeveral(
+  Property * root, const std::string & where, const Json & wanted, std::vector<std::string> * done)
+{
+  // The names come in no order of the caller's, and one may only be settable
+  // once another is set, so what fails is tried once more after the rest.
+  std::vector<std::string> names;
+  for (const auto & item : wanted.items()) {
+    names.push_back(item.key());
+  }
+  std::vector<std::string> failures;
+  for (int pass = 0; pass < 2 && !names.empty(); ++pass) {
+    std::vector<std::string> left;
+    failures.clear();
+    for (const auto & name : names) {
+      const ToolResult set = setBelow(root, where, name, wanted.at(name));
+      if (set.is_error) {
+        left.push_back(name);
+        failures.push_back(set.content[0]["text"].get<std::string>());
+      } else if (done) {
+        done->push_back(name);
+      }
+    }
+    names = std::move(left);
+  }
+  return failures;
+}
+
 Json objectSchema(Json properties, std::vector<std::string> required)
 {
   Json schema{{"type", "object"}, {"properties", std::move(properties)},
