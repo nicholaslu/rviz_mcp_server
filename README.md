@@ -150,7 +150,7 @@ move a robot. The others read RViz or change what it shows.
 | `save_config`, `load_config` | Write or load a `.rviz` file. The person at RViz is asked **when something could be lost** |
 | `read_controls` | The buttons, fields and texts of a panel another package adds, such as Nav2's, of a window a display opens, such as MoveIt's *MotionPlanning*, or of a dialog that is open. Without a `window`, lists them. Passwords are not read |
 | `list_interactive_markers` | The markers that can be dragged, clicked or have a menu, such as the one on a robot arm's end effector: the pose, how the controls move it and the menu |
-| `operate` | Up to ten steps in one call: press or set a control, drag or click an interactive marker, choose from its menu. Stops at the first step that does not come out as asked, and says what then changed. Asks |
+| `operate` | Up to ten steps in one call: press a button, set a control, drag or click an interactive marker, choose from its menu. Stops at the first step that does not come out as asked, and says what then changed. Asks |
 | `publish_goal_pose` | As 2D Goal Pose: `x`, `y`, `yaw` (radians) in `frame`. `tool` sends it through another tool instead: through Nav2's own, its panel can follow and cancel the navigation. Asks |
 | `publish_pose_estimate` | As 2D Pose Estimate, the same arguments; it moves where the robot thinks it is. Asks |
 | `publish_point` | As Publish Point: `x`, `y`, `z` in `frame`. Asks |

@@ -39,6 +39,8 @@ using std::chrono::milliseconds;
 
 constexpr size_t kMostSteps = 10;
 constexpr size_t kLongestName = 80;
+// Of a text to be typed in, which the person is shown whole.
+constexpr size_t kLongestText = 2000;
 
 // A control is worked just after it is told to be, so it is looked at later.
 constexpr milliseconds kAfterControl{120};
@@ -98,6 +100,13 @@ std::string shownValue(const Json & value)
          value.is_boolean() ? (value.get<bool>() ? "on" : "off") : value.dump();
 }
 
+size_t letters(const std::string & text)
+{
+  return static_cast<size_t>(std::count_if(text.begin(), text.end(), [](char c) {
+           return (static_cast<unsigned char>(c) & 0xc0) != 0x80;
+    }));
+}
+
 std::string place(const MarkerPose & pose)
 {
   std::array<double, 3> at = pose.position;
@@ -118,8 +127,9 @@ std::string pathOf(const std::vector<std::string> & item)
   return path;
 }
 
-/// What a step does, for the person and for the model.
-std::string describe(const Step & step)
+/// What a step does. `whole` is for the question: nobody can agree to a text of
+/// which they see only the beginning.
+std::string describe(const Step & step, bool whole = false)
 {
   if (step.onControl()) {
     const auto & control = step.control;
@@ -133,7 +143,8 @@ std::string describe(const Step & step)
     const std::string where = shown(control.window) + ": ";
     return step.action == Action::press ? where + "press " + name :
            where + "set " + name + ": " + shownValue(control.value) + " \u2192 " +
-           shownValue(step.value);
+           (whole && step.value.is_string() ?
+           "\"" + onOneLine(step.value.get<std::string>()) + "\"" : shownValue(step.value));
   }
   const std::string name = "marker " + inQuotes(step.marker.name);
   if (step.action == Action::click) {
@@ -289,6 +300,10 @@ private:
         return "give the 'value' to set.";
       }
       step->value = given["value"];
+      if (step->value.is_string() && letters(step->value.get<std::string>()) > kLongestText) {
+        return "the text for " + inQuotes(found->name) + " is longer than " +
+               std::to_string(kLongestText) + " characters.";
+      }
       why = controls_->whyNotSet(found->id, step->value);
     }
     return why.empty() ? "" : inQuotes(found->name) + ": " + why + ".";
@@ -812,7 +827,8 @@ bool mayRunAnything(const std::vector<Step> & steps)
   return std::any_of(
     steps.begin(), steps.end(), [](const Step & step) {
       return step.action == Action::press || step.action == Action::menu ||
-             step.action == Action::click;
+             step.action == Action::click ||
+             (step.action == Action::set && step.control.kind == "toggle");  // a button too
     });
 }
 
@@ -828,7 +844,8 @@ std::string question(const std::vector<Step> & steps)
     message += std::to_string(steps.size()) + " steps:\n";
   }
   for (size_t i = 0; i < steps.size(); ++i) {
-    message += (steps.size() > 1 ? std::to_string(i + 1) + ". " : "") + describe(steps[i]) + "\n";
+    message += (steps.size() > 1 ? std::to_string(i + 1) + ". " : "") + describe(steps[i],
+          true) + "\n";
   }
   message.pop_back();
   return message;
@@ -860,7 +877,8 @@ Json schema(bool with_controls)
     step["name"] = Json{{"type", "string"},
       {"description", "For press and set: the control's name, to be sure it is that one."}};
     step["value"] = Json{{"description",
-      "For set: what the control is to hold; for a choice or a list, the option's text."}};
+      "For set: what the control is to hold; true or false for a checkbox, radio or toggle; "
+      "for a choice or a list, the option's text."}};
   } else {
     step["control"] = Json{{"type", "string"},
       {"description", "For click: the name of a marker's button."}};
@@ -879,8 +897,8 @@ void registerOperateTool(ToolRegistry & tools, Controls * controls, Markers & ma
   tool.name = "operate";
   tool.title = controls ? "Work panels and markers" : "Work interactive markers";
   tool.description = std::string(controls ?
-    "Press and set controls that read_controls gives, and drag, click or choose from the menu "
-    "of interactive markers" :
+    "Press buttons and set controls that read_controls gives, and drag, click or choose from "
+    "the menu of interactive markers" :
     "Drag, click or choose from the menu of interactive markers") +
     ", as the person's hand would. A robot may move: use it only for what the user asked for. "
     "The steps are taken in order, after one question that lists them all, and stop at the first "

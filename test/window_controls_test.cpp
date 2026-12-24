@@ -36,6 +36,7 @@
 #include <QPlainTextEdit>  // NOLINT
 #include <QProgressBar>  // NOLINT
 #include <QPushButton>  // NOLINT
+#include <QRadioButton>  // NOLINT
 #include <QTabWidget>  // NOLINT
 #include <QTimer>  // NOLINT
 #include <QVBoxLayout>  // NOLINT
@@ -285,6 +286,25 @@ TEST_F(WindowControlsTest, AButtonThatOpensAMenuIsNotPressed)
   layout->addWidget(more);
   show();
   EXPECT_NE("", controls.whyNotPress(named("More").id));
+}
+
+TEST_F(WindowControlsTest, WhatIsOnOrOffIsSetAndNotPressed)
+{
+  auto * brake = new QPushButton("Brake");
+  brake->setCheckable(true);
+  int clicks = 0;
+  QObject::connect(brake, &QPushButton::clicked, [&] {++clicks;});
+  layout->addWidget(new QCheckBox("Look around"));
+  layout->addWidget(new QRadioButton("Fast"));
+  layout->addWidget(brake);
+  show();
+  for (const char * name : {"Look around", "Fast", "Brake"}) {
+    EXPECT_NE(std::string::npos, controls.whyNotPress(named(name).id).find("'set'")) << name;
+  }
+  set("Brake", true);
+  set("Brake", true);  // as it is already
+  EXPECT_TRUE(brake->isChecked());
+  EXPECT_EQ(1, clicks);
 }
 
 TEST_F(WindowControlsTest, SettingTellsThePanelWhatAPersonsHandWould)

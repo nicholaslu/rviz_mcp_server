@@ -14,18 +14,20 @@
 
 #include "confirm_box.hpp"  // NOLINT(build/include_subdir): private, beside this file
 
+#include <algorithm>
 #include <functional>
 #include <utility>
 
 #include <QApplication>  // NOLINT: cpplint cannot handle the include order here
 #include <QGridLayout>  // NOLINT
-#include <QLabel>  // NOLINT
 #include <QMessageBox>  // NOLINT
+#include <QPlainTextEdit>  // NOLINT
 #include <QPointer>  // NOLINT
 #include <QPushButton>  // NOLINT
 #include <QScreen>  // NOLINT
-#include <QScrollArea>  // NOLINT
 #include <QString>  // NOLINT
+#include <QTextBoundaryFinder>  // NOLINT
+#include <QTextOption>  // NOLINT
 #include <QTimer>  // NOLINT
 
 namespace rviz_mcp_server
@@ -43,6 +45,21 @@ constexpr int kMostLines = 14;
 constexpr int kMostLetters = 1000;
 constexpr int kScrollWidth = 460;
 constexpr int kScrollHeight = 260;
+// So is one with a longer piece that a label would not break: the box would get
+// too wide, and the end be out of sight.
+constexpr int kLongestPiece = 40;
+
+int longestPiece(const QString & text)
+{
+  QTextBoundaryFinder finder(QTextBoundaryFinder::Line, text);
+  int longest = 0;
+  int from = 0;
+  for (int at = finder.toNextBoundary(); at >= 0; at = finder.toNextBoundary()) {
+    longest = std::max(longest, at - from);
+    from = at;
+  }
+  return longest;
+}
 
 }  // namespace
 
@@ -57,23 +74,22 @@ std::function<void()> askInBox(
   box->setTextFormat(Qt::PlainText);  // a path is not markup
   box->setText(QString::fromStdString(question.title));
   const QString message = QString::fromStdString(question.message);
-  if (message.count('\n') < kMostLines && message.size() < kMostLetters) {
+  if (message.count('\n') < kMostLines && message.size() < kMostLetters &&
+    longestPiece(message) <= kLongestPiece)
+  {
     box->setInformativeText(message);
   } else if (auto * grid = qobject_cast<QGridLayout *>(box->layout())) {
     // Where the message goes, but with a height that leaves the buttons on the
-    // screen, and a bar that shows there is more.
-    auto * text = new QLabel(message);
-    text->setTextFormat(Qt::PlainText);
-    text->setWordWrap(true);
-    text->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    text->setMargin(6);
-    auto * scroll = new QScrollArea;
-    scroll->setWidget(text);
-    scroll->setWidgetResizable(true);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
-    scroll->setFixedSize(kScrollWidth, kScrollHeight);
-    grid->addWidget(scroll, 1, grid->columnCount() - 1);
+    // screen, and a bar that shows there is more. It breaks a line anywhere
+    // rather than let it run out of sight.
+    auto * text = new QPlainTextEdit(message);
+    text->setReadOnly(true);
+    text->setFocusPolicy(Qt::NoFocus);
+    text->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    text->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    text->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    text->setFixedSize(kScrollWidth, kScrollHeight);
+    grid->addWidget(text, 1, grid->columnCount() - 1);
   }
   auto * allow = box->addButton("Allow", QMessageBox::AcceptRole);
   auto * refuse = box->addButton("Don't Allow", QMessageBox::RejectRole);

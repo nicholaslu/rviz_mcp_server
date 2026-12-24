@@ -97,8 +97,12 @@ both have to match. Where a control has no name of its own it gets the text
 beside it, and says so (`name_is_guess`). Passwords are neither read nor typed.
 Only what is on the screen can be read or worked; `tab` opens another tab first.
 
+What is on or off, such as a checkbox, is `set` and not `press`ed: a press would
+turn it the other way if the person had just changed it.
+
 `operate` asks once, with every step listed: the window, the control, the value
-it has and the one it is to get; or the marker, where it is and where it is to
+it has and the one it is to get, which is shown whole and may have 2000
+characters; or the marker, where it is and where it is to
 go. What it would touch is outlined in magenta, and axes in the 3D view show
 where a marker would go. Then each step is checked again just before it is taken,
 and the rest is given up when

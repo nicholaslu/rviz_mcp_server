@@ -792,6 +792,12 @@ std::string WindowControls::whyNotPress(int id)
   if (!button) {
     return "it is not a button";
   }
+  // Pressing would only turn it over, whichever way it is by then.
+  const std::string kind = kindOf(button);
+  if (kind == "checkbox" || kind == "radio" || kind == "toggle") {
+    return std::string("it is on or off, so use 'set' with ") +
+           (kind == "radio" ? "true" : "true or false");
+  }
   auto * push = qobject_cast<QPushButton *>(button);
   auto * tool = qobject_cast<QToolButton *>(button);
   if ((push && push->menu()) ||

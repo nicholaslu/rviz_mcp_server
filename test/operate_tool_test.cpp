@@ -292,6 +292,37 @@ TEST_F(OperateTest, TheWarningIsOnlyForWhatMayRunSomething)
   EXPECT_EQ(std::string::npos, question.message.find("run a program"));
 }
 
+TEST_F(OperateTest, ASwitchThatLooksLikeAButtonIsWarnedAboutToo)
+{
+  controls.add(1, "toggle", "Brake", false);
+  ASSERT_FALSE(ask(steps({Json{{"action", "set"}, {"control", 1}, {"name", "Brake"},
+        {"value", true}}})));
+  EXPECT_NE(std::string::npos, question.message.find("set toggle \"Brake\": off \u2192 on"));
+  EXPECT_NE(std::string::npos, question.message.find("run a program"));
+}
+
+TEST_F(OperateTest, ATextToTypeInIsShownWholeOrRefused)
+{
+  controls.add(1, "text", "Command", std::string(200, 'o'));
+  Json step{{"action", "set"}, {"control", 1}, {"name", "Command"}};
+  step["value"] = std::string(1990, 'x') + "\nrm -rf";
+  ASSERT_FALSE(ask(steps({step})));
+  EXPECT_NE(
+    std::string::npos, question.message.find("\"" + std::string(1990, 'x') + "?rm -rf\""));
+  EXPECT_EQ(std::string::npos, question.message.find(std::string(81, 'o')));
+
+  std::string umlauts;  // counted in characters, not in bytes
+  for (int i = 0; i < 2000; ++i) {
+    umlauts += "\u00fc";
+  }
+  step["value"] = umlauts;
+  EXPECT_FALSE(ask(steps({step})));
+  step["value"] = umlauts + "x";
+  const auto refusal = ask(steps({step}));
+  ASSERT_TRUE(refusal);
+  EXPECT_NE(std::string::npos, said(*refusal).find("longer than 2000 characters"));
+}
+
 TEST_F(OperateTest, NamesFromOthersCannotAddLinesOrFillTheQuestion)
 {
   controls.add(1, "button", "Plan\n2. Nothing else" + std::string(500, 'x'));

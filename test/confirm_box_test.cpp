@@ -20,12 +20,12 @@
 
 #include <QApplication>  // NOLINT: cpplint cannot handle the include order here
 #include <QDialog>  // NOLINT
-#include <QLabel>  // NOLINT
 #include <QMessageBox>  // NOLINT
+#include <QPlainTextEdit>  // NOLINT
 #include <QPushButton>  // NOLINT
 #include <QRect>  // NOLINT
 #include <QScreen>  // NOLINT
-#include <QScrollArea>  // NOLINT
+#include <QScrollBar>  // NOLINT
 #include <QWidget>  // NOLINT
 
 #include "confirm_box.hpp"  // NOLINT(build/include_subdir): private to src
@@ -123,16 +123,30 @@ TEST_F(ConfirmBoxTest, ALongMessageIsScrolledAndTheButtonsStayInSight)
   askInBox(question, &window, &window, [this](bool yes) {answer = yes;});
   QApplication::processEvents();
   ASSERT_TRUE(box());
-  auto * scroll = box()->findChild<QScrollArea *>();
-  ASSERT_TRUE(scroll);
-  auto * text = qobject_cast<QLabel *>(scroll->widget());
+  auto * text = box()->findChild<QPlainTextEdit *>();
   ASSERT_TRUE(text);
-  EXPECT_EQ(Qt::PlainText, text->textFormat());
-  EXPECT_GT(text->height(), scroll->viewport()->height());  // there is more to see
+  EXPECT_EQ(question.message, text->toPlainText().toStdString());  // and no markup
+  EXPECT_GT(text->verticalScrollBar()->maximum(), 0);  // there is more to see
+  EXPECT_EQ(0, text->horizontalScrollBar()->maximum());  // but none of it to the right
   EXPECT_LT(box()->height(), 500);
   EXPECT_TRUE(button(box(), "Allow")->isVisible());
   button(box(), "Allow")->click();
   EXPECT_EQ(true, answer);
+}
+
+TEST_F(ConfirmBoxTest, ALongTextWithoutSpacesDoesNotRunOutOfSight)
+{
+  Confirmation question;
+  question.title = "Let the AI do it?";
+  question.message = "Robot: set text \"Command\": \"\" \u2192 \"" + std::string(600, 'x') + "\"";
+  askInBox(question, &window, &window, [this](bool yes) {answer = yes;});
+  QApplication::processEvents();
+  ASSERT_TRUE(box());
+  auto * text = box()->findChild<QPlainTextEdit *>();
+  ASSERT_TRUE(text);
+  EXPECT_EQ(0, text->horizontalScrollBar()->maximum());
+  EXPECT_LT(box()->width(), 700);
+  button(box(), "Don't Allow")->click();
 }
 
 }  // namespace
