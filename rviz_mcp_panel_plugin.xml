@@ -5,10 +5,7 @@
     base_class_type="rviz_common::Panel"
   >
     <description>
-      Serves RViz's own state to an AI agent over the Model Context Protocol:
-      each display's status and errors, the global options, the TF tree and the
-      3D view. Off until the user starts it, and for this computer only unless
-      the user allows the network.
+      Lets an AI agent see and control RViz over the Model Context Protocol.
     </description>
   </class>
 </library>

@@ -366,15 +366,11 @@ McpPanel::McpPanel(QWidget * parent)
 
   network_ = new QCheckBox("Allow other computers");
   network_->setToolTip(
-    "Listens on every network interface instead of this computer only. "
-    "Every request then needs the token.");
+    "Let other computers on the network connect. Every connection then needs the token.");
   server_layout->addWidget(network_);
 
   skip_ = new QCheckBox("Skip confirmations");
-  skip_->setToolTip(
-    "Nothing the AI does asks you first: goals, pose estimates and points are sent, files are "
-    "replaced and unsaved changes discarded. The AI can turn this on too. Not saved, and off "
-    "again when the server stops.");
+  skip_->setToolTip("Let the AI act without asking you first. Turns off when the server stops.");
   server_layout->addWidget(skip_);
   warning_ = new QWidget();
   auto * warning_layout = new QHBoxLayout(warning_);
