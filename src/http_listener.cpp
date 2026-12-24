@@ -14,9 +14,19 @@
 
 #include "rviz_mcp_server/http_listener.hpp"
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -37,6 +47,60 @@ constexpr size_t kMaxRequestBytes = 1024 * 1024;
 bool isLoopback(const std::string & host)
 {
   return host == "127.0.0.1" || host == "localhost" || host == "::1";
+}
+
+// Whether something answers where a client of this computer would connect.
+// Binding does not say: macOS lets a loopback listener be bound beside one on
+// every interface, and the other way round, and a local client then reaches the
+// loopback one, which may belong to another RViz than the one it means.
+// A connection that is made and closed sends nothing, and a port on which only
+// closed connections linger refuses it.
+bool isListenedOn(const std::string & host, int port)
+{
+#ifdef _WIN32
+  (void)host;
+  (void)port;
+  return false;
+#else
+  const char * address = host == "0.0.0.0" ? "127.0.0.1" : host == "::" ? "::1" : host.c_str();
+  addrinfo hints{};
+  hints.ai_socktype = SOCK_STREAM;
+  addrinfo * found = nullptr;
+  if (getaddrinfo(address, std::to_string(port).c_str(), &hints, &found) != 0) {
+    return false;
+  }
+  bool answered = false;
+  for (const addrinfo * at = found; at && !answered; at = at->ai_next) {
+    const int probe = socket(at->ai_family, at->ai_socktype, at->ai_protocol);
+    if (probe < 0) {
+      continue;
+    }
+    // Never to hold up a start: loopback answers at once or not at all.
+    fcntl(probe, F_SETFL, fcntl(probe, F_GETFL, 0) | O_NONBLOCK);
+    bool connected = connect(probe, at->ai_addr, at->ai_addrlen) == 0;
+    if (!connected && errno == EINPROGRESS) {
+      pollfd waiting{probe, POLLOUT, 0};
+      int failure = 0;
+      socklen_t size = sizeof(failure);
+      connected = poll(&waiting, 1, 200) == 1 &&
+        getsockopt(probe, SOL_SOCKET, SO_ERROR, &failure, &size) == 0 && failure == 0;
+    }
+    if (connected) {
+      // With nobody listening, a system may give the probe the very port it
+      // asks for and connect it to itself.
+      sockaddr_storage own{};
+      socklen_t size = sizeof(own);
+      getsockname(probe, reinterpret_cast<sockaddr *>(&own), &size);
+      const auto own_port = own.ss_family == AF_INET6 ?
+        reinterpret_cast<const sockaddr_in6 *>(&own)->sin6_port :
+        reinterpret_cast<const sockaddr_in *>(&own)->sin_port;
+      answered = ntohs(own_port) != port;
+    }
+    close(probe);
+  }
+  freeaddrinfo(found);
+  return answered;
+#endif
 }
 
 }  // namespace
@@ -140,7 +204,9 @@ bool HttpListener::start(std::string * error)
       impl_->server.reset();
       return fail("could not bind " + options_.host);
     }
-  } else if (!server.bind_to_port(options_.host.c_str(), port)) {
+  } else if (isListenedOn(options_.host, port) ||  // NOLINT(readability/braces)
+    !server.bind_to_port(options_.host.c_str(), port))
+  {
     impl_->server.reset();
     return fail("could not bind " + options_.host + ":" + std::to_string(port));
   }

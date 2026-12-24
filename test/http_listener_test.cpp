@@ -13,6 +13,9 @@
 // limitations under the License.
 
 #include <gtest/gtest.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <zlib.h>
 
 #include <atomic>
@@ -171,6 +174,56 @@ TEST_F(HttpListenerTest, ReportsAPortThatIsAlreadyTaken)
   EXPECT_FALSE(error.empty());
 }
 
+// macOS would bind both of these; whoever is second has to find the port taken.
+TEST_F(HttpListenerTest, NotBesideAListenerOnEveryInterfaceOrTheOtherWayRound)
+{
+  McpEndpoint::Options guarded_options;
+  guarded_options.token = "secret";
+  McpEndpoint guarded(guarded_options, tools);
+  for (const bool everywhere_first : {true, false}) {
+    HttpListener::Options options;
+    options.host = everywhere_first ? "0.0.0.0" : "127.0.0.1";
+    HttpListener first(guarded, options);
+    ASSERT_TRUE(first.start());
+
+    options.host = everywhere_first ? "127.0.0.1" : "0.0.0.0";
+    options.port = first.port();
+    HttpListener second(guarded, options);
+    std::string error;
+    EXPECT_FALSE(second.start(&error)) << "everywhere first: " << everywhere_first;
+    EXPECT_EQ("could not bind " + options.host + ":" + std::to_string(options.port), error);
+
+    first.stop();
+    EXPECT_TRUE(second.start(&error)) << error;
+  }
+}
+
+TEST_F(HttpListenerTest, NotBesideAnotherProgramWhichHearsNothing)
+{
+  for (const uint32_t where : {INADDR_LOOPBACK, INADDR_ANY}) {
+    const int other = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(where);
+    socklen_t size = sizeof(address);
+    ASSERT_EQ(0, ::bind(other, reinterpret_cast<sockaddr *>(&address), size));
+    ASSERT_EQ(0, ::listen(other, 4));
+    ::getsockname(other, reinterpret_cast<sockaddr *>(&address), &size);
+
+    HttpListener::Options options;
+    options.port = ntohs(address.sin_port);
+    HttpListener listener(endpoint, options);
+    ASSERT_FALSE(listener.start());  // accept() below would wait for nobody
+
+    // What it was asked was only whether it is there: a connection, then its end.
+    const int asked = ::accept(other, nullptr, nullptr);
+    char byte = 0;
+    EXPECT_EQ(0, ::recv(asked, &byte, 1, 0));
+    ::close(asked);
+    ::close(other);
+  }
+}
+
 TEST_F(HttpListenerTest, ABodyOverTheLimitIsRefused)
 {
   HttpListener listener(endpoint, {});
@@ -297,6 +350,27 @@ TEST_F(HttpListenerTest, StartsAgainOnThePortItHad)
   const auto response = client.Post("/mcp", echoCallOf(200), "application/json");
   ASSERT_TRUE(response);
   EXPECT_EQ(200, response->status);
+}
+
+TEST_F(HttpListenerTest, StartsAgainAtOnceHoweverOftenAndWhoeverCanConnect)
+{
+  McpEndpoint::Options guarded_options;
+  guarded_options.token = "secret";
+  McpEndpoint guarded(guarded_options, tools);
+  HttpListener::Options options;
+  {
+    HttpListener any(guarded, options);
+    ASSERT_TRUE(any.start());
+    options.port = any.port();
+  }
+  for (int i = 0; i < 20; ++i) {
+    options.host = i % 2 ? "0.0.0.0" : "127.0.0.1";
+    HttpListener listener(guarded, options);
+    std::string error;
+    ASSERT_TRUE(listener.start(&error)) << i << ": " << error;
+    httplib::Client client("127.0.0.1", options.port);
+    ASSERT_TRUE(client.Post("/mcp", echoCallOf(200), "application/json"));
+  }  // the server closes first, so its end lingers on the port
 }
 
 }  // namespace

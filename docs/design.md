@@ -50,6 +50,9 @@ Responses are always a single JSON object, never a stream.
 
 ## Checks on requests
 
+- Before it binds, the listener connects to the port on this computer and takes
+  it for used if anything answers. macOS alone would not say: it binds a loopback
+  listener beside one on every interface, where Linux refuses.
 - The listener binds `127.0.0.1` unless told otherwise, and refuses to bind
   anything else without a token. The token is checked as a bearer token on
   every request.
