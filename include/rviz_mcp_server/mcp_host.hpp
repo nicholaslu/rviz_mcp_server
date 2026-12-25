@@ -81,6 +81,11 @@ public:
     /// not supported where there is no such window.
     std::function<std::vector<PanelInfo>()> panels;
     std::function<bool(const std::string & name, bool visible)> set_panel_visible;
+    /// For an application that shows other packages' panels in a way of its own:
+    /// their controls, for read_controls and operate. Called once, as the server
+    /// first starts. Left empty, they are the widgets in RViz's own window, or
+    /// there is no read_controls where there is no such window.
+    std::function<std::unique_ptr<Controls>(rviz_common::DisplayContext *)> make_controls;
   };
 
   /// `context` must outlive the host.
@@ -145,7 +150,7 @@ private:
   Application application_;
   std::unique_ptr<Scene> scene_;
   std::unique_ptr<Markers> markers_;
-  std::unique_ptr<Controls> controls_;  // none where there are no widgets
+  std::unique_ptr<Controls> controls_;  // none where there are none to work
   std::shared_ptr<PublishScene> publishing_;
   /// Off whenever the server is not running.
   std::shared_ptr<ConfirmationPolicy> policy_ = std::make_shared<ConfirmationPolicy>();

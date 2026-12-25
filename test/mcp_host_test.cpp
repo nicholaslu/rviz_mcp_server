@@ -17,8 +17,11 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "httplib.h"  // NOLINT(build/include_subdir): the vendored header is not in a subdirectory
 #include "rviz_common/display_context.hpp"
@@ -86,6 +89,54 @@ TEST(McpHostTest, ServesOnLoopbackAndReportsItself)
   EXPECT_EQ("publish_goal_pose", tools[count - 4]["name"]);
   EXPECT_EQ("publish_point", tools[count - 2]["name"]);
   EXPECT_EQ("set_skip_confirmations", tools[count - 1]["name"]);
+}
+
+/// An application's own panels, of which there is one.
+class OnePanel : public Controls
+{
+public:
+  std::vector<ControlWindow> windows() override {return {{"Pilot", "panel", true, "", ""}};}
+  std::optional<WindowContents> read(
+    const std::string &, const std::string &, std::string *) override {return std::nullopt;}
+  std::optional<Control> find(int) override {return std::nullopt;}
+  std::string whyNotPress(int) override {return "";}
+  std::string whyNotSet(int, const Json &) override {return "";}
+  void press(int) override {}
+  void set(int, const Json &) override {}
+  std::string openDialog() override {return "";}
+  void allowDialog() override {}
+  std::function<void()> outline(const std::vector<int> &) override {return [] {};}
+};
+
+TEST(McpHostTest, ReadsTheControlsAnApplicationGives)
+{
+  int made = 0;
+  McpHost::Application application;
+  application.make_controls = [&made](rviz_common::DisplayContext * context) {
+      EXPECT_EQ(unusedContext(), context);
+      ++made;
+      return std::make_unique<OnePanel>();
+    };
+  McpHost host(unusedContext(), inlineExecutor(), application);
+  McpHost::Options options;
+  options.port = 0;
+  ASSERT_TRUE(host.start(options));
+  host.stop();
+  ASSERT_TRUE(host.start(options));
+  EXPECT_EQ(1, made);
+
+  httplib::Client client("127.0.0.1", host.port());
+  const char call[] =
+    R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{)"
+    R"("name":"read_controls","arguments":{},"_meta":{)"
+    R"("io.modelcontextprotocol/protocolVersion":"2026-07-28"}}})";
+  const httplib::Headers headers = {
+    {"MCP-Protocol-Version", "2026-07-28"}, {"Mcp-Method", "tools/call"},
+    {"Mcp-Name", "read_controls"}};
+  const auto response = client.Post("/mcp", headers, call, "application/json");
+  ASSERT_TRUE(response);
+  ASSERT_EQ(200, response->status) << response->body;
+  EXPECT_NE(std::string::npos, response->body.find("Pilot")) << response->body;
 }
 
 TEST(McpHostTest, TheSwitchIsOnlyOnWhileTheServerRunsAndIsLogged)

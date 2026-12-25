@@ -86,7 +86,8 @@ bool McpHost::start(const Options & options, std::string * error)
     scene_ = makeContextScene(
       context_, application_.files, {application_.panels, application_.set_panel_visible});
     history_ = registerEditingTools(tools_, *scene_);
-    controls_ = makeContextControls(context_);
+    controls_ = application_.make_controls ?
+      application_.make_controls(context_) : makeContextControls(context_);
     if (controls_) {
       registerControlTools(tools_, *controls_);
     }

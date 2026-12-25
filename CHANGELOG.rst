@@ -2,6 +2,11 @@
 Changelog for package rviz_mcp_server
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* An application that shows other packages' panels in a way of its own can give
+  the server their controls: ``McpHost::Application::make_controls``.
+
 0.2.0 (2026-12-25)
 ------------------
 * Panels of other packages and interactive markers can be worked: Navigation 2's
