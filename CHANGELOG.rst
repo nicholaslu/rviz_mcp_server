@@ -6,6 +6,8 @@ Forthcoming
 -----------
 * An application that shows other packages' panels in a way of its own can give
   the server their controls: ``McpHost::Application::make_controls``.
+* ``operate`` no longer reports a failure after choosing a row of a list with
+  several columns by its first one.
 
 0.2.0 (2026-12-25)
 ------------------

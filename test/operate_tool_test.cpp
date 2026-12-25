@@ -86,6 +86,10 @@ public:
   void set(int id, const Json & value) override
   {
     log.push_back("set " + all.at(id).name + " " + value.dump());
+    if (!shown_as.empty()) {
+      all.at(id).value = shown_as;
+      return;
+    }
     all.at(id).value = at_most && value.get<double>() > *at_most ? Json(*at_most) : value;
   }
 
@@ -102,6 +106,7 @@ public:
   std::vector<std::string> log;
   std::map<int, std::function<void()>> on_press;
   std::optional<double> at_most;
+  std::string shown_as;
   std::string dialog;
   int allowed = 0;
   int outlined = 0;
@@ -508,6 +513,20 @@ TEST_F(OperateTest, AControlThatKeepsAnotherValueSaysSoAndStopsTheRest)
   EXPECT_NE(std::string::npos, said(result).find("After step 1"));
   EXPECT_NE(std::string::npos, said(result).find("holds 0.3, not the 0.5"));
   EXPECT_EQ(1u, controls.log.size());
+}
+
+TEST_F(OperateTest, ARowNamedByItsFirstColumnHoldsWhatItWasGiven)
+{
+  controls.add(5, "list", "Robots", "r1 | idle");
+  controls.shown_as = "r2 | busy";
+  const Json by_first_column =
+  {{"action", "set"}, {"control", 5}, {"name", "Robots"}, {"value", "r2"}};
+  auto result = run(steps({by_first_column}));
+  EXPECT_FALSE(result.partly) << said(result);
+  EXPECT_EQ(1u, controls.log.size());
+
+  controls.shown_as = "r21 | busy";
+  EXPECT_TRUE(run(steps({by_first_column})).partly);
 }
 
 TEST_F(OperateTest, ADialogThatOpensIsToldAndStopsTheRest)

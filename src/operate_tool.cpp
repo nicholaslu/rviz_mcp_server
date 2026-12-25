@@ -590,7 +590,9 @@ private:
     if (now && !now->value.is_null()) {
       expected_[now->id] = now->value;
       entry["value"] = now->value;
-      if (step.action == Action::set && !same(now->value, step.value)) {
+      if (step.action == Action::set && !same(now->value, step.value) &&
+        !(now->kind == "list" && isFirstColumn(step.value, now->value)))
+      {
         why = inQuotes(step.control.name) + " holds " + shownValue(now->value) + ", not the " +
           shownValue(step.value) + " it was given.";
       }
@@ -613,6 +615,13 @@ private:
              held.size() - 3) == 0);
     }
     return holds == given;
+  }
+
+  /// Whether a row was named by its first column alone, as set allows.
+  static bool isFirstColumn(const Json & given, const Json & row)
+  {
+    return given.is_string() && row.is_string() &&
+           row.get<std::string>().rfind(given.get<std::string>() + " | ", 0) == 0;
   }
 
   std::optional<MarkerInfo> markerNow() const
